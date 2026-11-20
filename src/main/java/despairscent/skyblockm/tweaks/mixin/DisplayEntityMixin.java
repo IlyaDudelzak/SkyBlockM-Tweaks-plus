@@ -56,6 +56,9 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
     @org.spongepowered.asm.mixin.Final
     private static net.minecraft.entity.data.TrackedData<Float> HEIGHT;
 
+    @org.spongepowered.asm.mixin.gen.Invoker("refreshData")
+    public abstract void skyblockm$refreshData(boolean interpolate, float progress);
+
     @Inject(method = "onTrackedDataSet", at = @At("TAIL"))
     private void onTrackedDataSet(net.minecraft.entity.data.TrackedData<?> data, CallbackInfo ci) {
         // Skip hitbox dimension updates (e.g. from EntityCulling)
@@ -65,6 +68,9 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
         if ((Object) this instanceof DisplayEntity.ItemDisplayEntity display) {
             ItemDisplayBakingManager.invalidateCache(display);
             if (this.skyblockm$isBaked) {
+                try {
+                    this.skyblockm$refreshData(false, 0.0f);
+                } catch (Throwable ignored) {}
                 ItemDisplayBakingManager.onEntityDataChanged(display);
             }
         }

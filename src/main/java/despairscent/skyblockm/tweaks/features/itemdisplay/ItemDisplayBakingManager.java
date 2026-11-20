@@ -327,16 +327,6 @@ public class ItemDisplayBakingManager {
                     }
                     return;
                 } else {
-                    double cooldownSec = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? CONFIG.itemDisplayBaking.entityUpdateCooldown : 1.0;
-                    if (cooldownSec > 0.0) {
-                        long lastUpdate = ENTITY_LAST_UPDATE.getOrDefault(entityId, 0L);
-                        if (now - lastUpdate < (long) (cooldownSec * 1000.0)) {
-                            if (display instanceof IBakedDisplay baked) {
-                                baked.skyblockm$setBaked(true);
-                            }
-                            return;
-                        }
-                    }
                     list.remove(info);
                     break;
                 }
@@ -360,9 +350,17 @@ public class ItemDisplayBakingManager {
         long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
         
         long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
+        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
+        long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
+        long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
+        long targetTime = Math.max(now + settleDelayMs, lastRebuild + cooldownMs);
         
-        PENDING_SECTION_REBUILDS.put(sectionLong, now + settleDelayMs);
+        Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
+        if (existingTarget != null) {
+            targetTime = Math.max(targetTime, existingTarget);
+        }
+        
+        PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
     }
 
     public static void removeEntity(DisplayEntity.ItemDisplayEntity display) {
@@ -880,16 +878,6 @@ public class ItemDisplayBakingManager {
                     }
                     return;
                 } else {
-                    double cooldownSec = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? CONFIG.itemDisplayBaking.entityUpdateCooldown : 1.0;
-                    if (cooldownSec > 0.0) {
-                        long lastUpdate = ENTITY_LAST_UPDATE.getOrDefault(display.getId(), 0L);
-                        if (System.currentTimeMillis() - lastUpdate < (long) (cooldownSec * 1000.0)) {
-                            if (display instanceof IBakedDisplay baked) {
-                                baked.skyblockm$setBaked(true);
-                            }
-                            return;
-                        }
-                    }
                     list.remove(info);
                     break;
                 }
@@ -927,7 +915,7 @@ public class ItemDisplayBakingManager {
         }
         
         long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
+        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
         long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
         
         long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
@@ -935,7 +923,7 @@ public class ItemDisplayBakingManager {
         
         Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
         if (existingTarget != null) {
-            targetTime = Math.min(targetTime, existingTarget);
+            targetTime = Math.max(targetTime, existingTarget);
         }
         
         PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
@@ -1504,17 +1492,7 @@ public class ItemDisplayBakingManager {
                     }
                     return;
                 } else {
-                    double cooldownSec = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? CONFIG.itemDisplayBaking.entityUpdateCooldown : 1.0;
-                    if (cooldownSec > 0.0) {
-                        long lastUpdate = ENTITY_LAST_UPDATE.getOrDefault(display.getId(), 0L);
-                        if (System.currentTimeMillis() - lastUpdate < (long) (cooldownSec * 1000.0)) {
-                            if (display instanceof IBakedDisplay baked) {
-                                baked.skyblockm$setBaked(true);
-                            }
-                            return;
-                        }
-                    }
-                    // Visual changed (e.g. wire connected): replace
+                    // Visual changed (e.g. wire/pipe connected): replace
                     list.remove(info);
                     break;
                 }
@@ -1555,7 +1533,7 @@ public class ItemDisplayBakingManager {
         }
         
         long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
+        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
         long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
         
         long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
@@ -1563,7 +1541,7 @@ public class ItemDisplayBakingManager {
         
         Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
         if (existingTarget != null) {
-            targetTime = Math.min(targetTime, existingTarget);
+            targetTime = Math.max(targetTime, existingTarget);
         }
         
         PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
@@ -2129,17 +2107,7 @@ public class ItemDisplayBakingManager {
                     }
                     return;
                 } else {
-                    double cooldownSec = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? CONFIG.itemDisplayBaking.entityUpdateCooldown : 1.0;
-                    if (cooldownSec > 0.0) {
-                        long lastUpdate = ENTITY_LAST_UPDATE.getOrDefault(display.getId(), 0L);
-                        if (System.currentTimeMillis() - lastUpdate < (long) (cooldownSec * 1000.0)) {
-                            if (display instanceof IBakedDisplay baked) {
-                                baked.skyblockm$setBaked(true);
-                            }
-                            return;
-                        }
-                    }
-                    // Visual changed (e.g. wire connected): replace
+                    // Visual changed (e.g. wire/pipe connected): replace
                     list.remove(info);
                     break;
                 }
@@ -2180,7 +2148,7 @@ public class ItemDisplayBakingManager {
         }
         
         long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
+        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
         long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
         
         long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
@@ -2188,7 +2156,7 @@ public class ItemDisplayBakingManager {
         
         Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
         if (existingTarget != null) {
-            targetTime = Math.min(targetTime, existingTarget);
+            targetTime = Math.max(targetTime, existingTarget);
         }
         
         PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
