@@ -15,10 +15,15 @@ public class TitleScreenMixin {
     @Inject(method = "init", at = @At("RETURN"))
     private void onInit(CallbackInfo ci) {
         if (!UpdateChecker.isPromptShown() && UpdateChecker.hasAvailableUpdate()) {
-            UpdateChecker.setPromptShown(true);
             MinecraftClient client = MinecraftClient.getInstance();
             if (client != null) {
-                client.setScreen(new UpdatePromptScreen((TitleScreen) (Object) this, UpdateChecker.getAvailableUpdate()));
+                TitleScreen self = (TitleScreen) (Object) this;
+                client.execute(() -> {
+                    if (!UpdateChecker.isPromptShown() && UpdateChecker.hasAvailableUpdate() && client.currentScreen == self) {
+                        UpdateChecker.setPromptShown(true);
+                        client.setScreen(new UpdatePromptScreen(self, UpdateChecker.getAvailableUpdate()));
+                    }
+                });
             }
         }
     }

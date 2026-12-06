@@ -25,9 +25,12 @@
     "ItemDisplayEntityMixin",
     "MinecraftClientInteractionMixin",
     "MinecraftClientMixin",
+    "ResourcePackOrganizerPackMixin",
     "ResourcePackProfileInsertionPositionMixin",
     "ResourcePackProfileMixin",
-    "SplashTextResourceSupplierMixin"
+    "ServerResourcePackProviderMixin",
+    "SplashTextResourceSupplierMixin",
+    "TitleScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

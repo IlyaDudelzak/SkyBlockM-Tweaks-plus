@@ -45,6 +45,8 @@
   },
   "custom": {
     "gitHash": "${git_hash}",
-    "buildNumber": "${build_number}"
+    "buildNumber": "${build_number}",
+    "targetMinecraftVersion": "${minecraft_version}",
+    "buildChannel": "${build_channel}"
   }
 }

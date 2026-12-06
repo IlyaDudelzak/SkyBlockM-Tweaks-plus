@@ -371,6 +371,10 @@ public class ClothConfigImplementation {
         // ==========================================
         ConfigCategory systemCat = builder.getOrCreateCategory(i18n("config.category.system"));
 
+        final Config.AutoLoadMode previousPackMode = CONFIG.skyblockPackOptimization.mode;
+        final boolean previousUpdaterEnabled = CONFIG.updater.enabled;
+        final Config.UpdateChannel previousUpdaterChannel = CONFIG.updater.channel;
+
         systemCat.addEntry(builder.entryBuilder().startEnumSelector(i18n("config.skyblockPackOptimization.mode"), Config.AutoLoadMode.class, CONFIG.skyblockPackOptimization.mode)
                 .setTooltip(i18n("config.skyblockPackOptimization.mode.tooltip"))
                 .setEnumNameProvider(v -> ((Config.AutoLoadMode) v).optionName)
@@ -411,7 +415,15 @@ public class ClothConfigImplementation {
                 })
                 .build());
 
-        builder.setSavingRunnable(() -> CONFIG.save());
+        builder.setSavingRunnable(() -> {
+            CONFIG.save();
+            if (CONFIG.skyblockPackOptimization.mode != previousPackMode) {
+                despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager.onConfigModeChanged(ModUtils.CLIENT);
+            }
+            if (CONFIG.updater.enabled != previousUpdaterEnabled || CONFIG.updater.channel != previousUpdaterChannel) {
+                despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onConfigChanged();
+            }
+        });
 
         return builder.build();
     }

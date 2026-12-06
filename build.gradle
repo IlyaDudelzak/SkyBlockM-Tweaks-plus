@@ -90,11 +90,19 @@ def getGitHash() {
 	}
 }
 
+def getBuildChannel() {
+	def ch = project.findProperty("build_channel") ?: System.getenv("BUILD_CHANNEL")
+	if (ch != null && !ch.toString().trim().isEmpty()) {
+		return ch.toString().trim().toUpperCase()
+	}
+	return "STABLE"
+}
+
 processResources {
 	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
 	filesMatching("fabric.mod.json") {
-		expand "version": project.version, "git_hash": getGitHash(), "build_number": buildNumber
+		expand "version": project.version, "git_hash": getGitHash(), "build_number": buildNumber, "minecraft_version": project.minecraft_version, "build_channel": getBuildChannel()
 		filter { String line ->
 			if (line.contains('"minecraft": "*"') && project.hasProperty("minecraft_dependency")) {
 				return line.replace('"minecraft": "*"', '"minecraft": ' + project.minecraft_dependency)

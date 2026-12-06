@@ -28,9 +28,12 @@
     "LayerRenderStateMixin",
     "MinecraftClientInteractionMixin",
     "MinecraftClientMixin",
+    "ResourcePackOrganizerPackMixin",
     "ResourcePackProfileInsertionPositionMixin",
     "ResourcePackProfileMixin",
-    "SplashTextResourceSupplierMixin"
+    "ServerResourcePackLoaderMixin",
+    "SplashTextResourceSupplierMixin",
+    "TitleScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

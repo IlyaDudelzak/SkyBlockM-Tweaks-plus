@@ -25,14 +25,23 @@ public abstract class ClientCommonNetworkHandlerMixin {
 
     @Shadow @Final protected ClientConnection connection;
 
-    @Inject(method = "onResourcePackSend", at = @At("HEAD"), cancellable = true)
+    @Inject(
+            method = "onResourcePackSend",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/network/packet/s2c/common/ResourcePackSendS2CPacket;id()Ljava/util/UUID;"
+            ),
+            cancellable = true
+    )
     public void onResourcePackSend(ResourcePackSendS2CPacket packet, CallbackInfo ci) {
-        if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled && this.serverInfo != null && this.serverInfo.getResourcePackPolicy() == ServerInfo.ResourcePackPolicy.DISABLED) {
+        if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled
+                && this.serverInfo != null && this.serverInfo.getResourcePackPolicy() == ServerInfo.ResourcePackPolicy.DISABLED) {
+            this.connection.send(new ResourcePackStatusC2SPacket(packet.id(), ResourcePackStatusC2SPacket.Status.ACCEPTED));
             this.connection.send(new ResourcePackStatusC2SPacket(packet.id(), ResourcePackStatusC2SPacket.Status.SUCCESSFULLY_LOADED));
             ci.cancel();
             return;
         }
-        
+
         String serverAddress = this.serverInfo != null ? this.serverInfo.address : null;
         if (SkyBlockPackManager.shouldBypassServerPack(packet, serverAddress)) {
             ModUtils.LOGGER.info("SkyBlockM Tweaks: Bypassing duplicate server pack download because SkyBlockM pack is already active.");

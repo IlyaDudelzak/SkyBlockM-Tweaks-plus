@@ -57,24 +57,31 @@ public class ModDownloader {
                 Path targetJar = modsDir.resolve(update.assetName);
                 Path tempJar = modsDir.resolve(update.assetName + ".download");
 
-                try (InputStream in = response.body();
-                     OutputStream out = Files.newOutputStream(tempJar, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                try {
+                    try (InputStream in = response.body();
+                         OutputStream out = Files.newOutputStream(tempJar, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
 
-                    byte[] buffer = new byte[8192];
-                    long downloaded = 0;
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, read);
-                        downloaded += read;
-                        if (contentLength > 0 && progressCallback != null) {
-                            float percent = (float) downloaded / contentLength;
-                            progressCallback.onProgress(percent, downloaded, contentLength);
+                        byte[] buffer = new byte[8192];
+                        long downloaded = 0;
+                        int read;
+                        while ((read = in.read(buffer)) != -1) {
+                            out.write(buffer, 0, read);
+                            downloaded += read;
+                            if (contentLength > 0 && progressCallback != null) {
+                                float percent = (float) downloaded / contentLength;
+                                progressCallback.onProgress(percent, downloaded, contentLength);
+                            }
                         }
                     }
-                }
 
-                // Атомарно перемещаем временный файл в целевой jar
-                Files.move(tempJar, targetJar, StandardCopyOption.REPLACE_EXISTING);
+                    // Атомарно перемещаем временный файл в целевой jar
+                    Files.move(tempJar, targetJar, StandardCopyOption.REPLACE_EXISTING);
+                } catch (Exception downloadEx) {
+                    try {
+                        Files.deleteIfExists(tempJar);
+                    } catch (Exception ignored) {}
+                    throw downloadEx;
+                }
                 ModUtils.LOGGER.info("[ModDownloader] Новый jar успешно загружен: " + targetJar.getFileName());
 
                 // Отключаем или удаляем старый jar мода
@@ -88,6 +95,8 @@ public class ModDownloader {
                     ModUtils.CONFIG.updater.lastNightlyTimestamp = update.publishedAt;
                     ModUtils.CONFIG.save();
                 }
+
+                UpdateChecker.onUpdateInstalled();
 
                 if (onComplete != null) {
                     onComplete.run();

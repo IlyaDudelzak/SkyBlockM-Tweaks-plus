@@ -66,7 +66,12 @@ public class ModLoader implements ClientModInitializer {
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.checkAsync();
         });
 
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerJoin(client);
+        });
+
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            SkyBlockPackManager.onServerDisconnect();
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerDisconnect();
         });
     }

@@ -59,9 +59,10 @@ jobs:
           echo "Full version: $FULL_VERSION"
 
       - name: Build all versions with Stonecutter
-        run: ./gradlew build -x test -Pbuild_number=${{ steps.build_info.outputs.build_number }}
+        run: ./gradlew build -x test -Pbuild_number=${{ steps.build_info.outputs.build_number }} -Pbuild_channel=NIGHTLY
         env:
           BUILD_NUMBER: ${{ steps.build_info.outputs.build_number }}
+          BUILD_CHANNEL: NIGHTLY
 
       - name: Delete existing nightly release
         env:

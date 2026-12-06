@@ -1,5 +1,4 @@
 package despairscent.skyblockm.tweaks.mixin;
-import despairscent.skyblockm.tweaks.ModUtils;
 
 //? if >=1.20.5 {
 import net.minecraft.resource.ResourcePackPosition;
@@ -27,10 +26,19 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
     ) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled) {
             if (item instanceof ResourcePackProfile profile && profile.getSource() == ResourcePackSource.SERVER) {
-                int insertPos = 0;
+                int insertPos;
                 if (listInverted) {
                     insertPos = items.size();
+                    for (int i = items.size() - 1; i >= 0; i--) {
+                        ResourcePackPosition p = positionGetter.apply(items.get(i));
+                        if (p.fixedPosition() && p.defaultPosition() == ResourcePackProfile.InsertionPosition.BOTTOM) {
+                            insertPos = i;
+                        } else {
+                            break;
+                        }
+                    }
                 } else {
+                    insertPos = 0;
                     for (int i = 0; i < items.size(); i++) {
                         ResourcePackPosition p = positionGetter.apply(items.get(i));
                         if (p.fixedPosition() && p.defaultPosition() == ResourcePackProfile.InsertionPosition.BOTTOM) {
@@ -53,10 +61,19 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
     ) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled) {
             if (item instanceof ResourcePackProfile profile && profile.getSource() == ResourcePackSource.SERVER) {
-                int insertPos = 0;
+                int insertPos;
                 if (listInverted) {
                     insertPos = items.size();
+                    for (int i = items.size() - 1; i >= 0; i--) {
+                        ResourcePackProfile p = profileGetter.apply(items.get(i));
+                        if (p != null && p.isPinned() && p.getInitialPosition() == ResourcePackProfile.InsertionPosition.BOTTOM) {
+                            insertPos = i;
+                        } else {
+                            break;
+                        }
+                    }
                 } else {
+                    insertPos = 0;
                     for (int i = 0; i < items.size(); i++) {
                         ResourcePackProfile p = profileGetter.apply(items.get(i));
                         if (p != null && p.isPinned() && p.getInitialPosition() == ResourcePackProfile.InsertionPosition.BOTTOM) {
