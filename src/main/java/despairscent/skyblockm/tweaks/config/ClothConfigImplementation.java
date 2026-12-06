@@ -360,19 +360,6 @@ public class ClothConfigImplementation {
                         .build()
         )).build());
 
-        gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.automaticCaptcha"), CONFIG.automaticCaptcha.enabled)
-                .setTooltip(i18n("config.automaticCaptcha.tooltip"))
-                .setDefaultValue(Config.DEFAULT.automaticCaptcha.enabled)
-                .setSaveConsumer(value -> CONFIG.automaticCaptcha.enabled = value)
-                .build());
-        gameplayCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
-                builder.entryBuilder().startBooleanToggle(i18n("config.automaticCaptcha.disablePlayerInput"), CONFIG.automaticCaptcha.disablePlayerInput)
-                        .setTooltip(i18n("config.automaticCaptcha.disablePlayerInput.tooltip"))
-                        .setDefaultValue(Config.DEFAULT.automaticCaptcha.disablePlayerInput)
-                        .setSaveConsumer(value -> CONFIG.automaticCaptcha.disablePlayerInput = value)
-                        .build()
-        )).build());
-
         gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.adBlocker"), CONFIG.adBlocker.enabled)
                 .setTooltip(i18n("config.adBlocker.tooltip"))
                 .setDefaultValue(Config.DEFAULT.adBlocker.enabled)
@@ -412,6 +399,17 @@ public class ClothConfigImplementation {
                         .setSaveConsumer(value -> CONFIG.updater.channel = value)
                         .build()
         )).build());
+
+        systemCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.telemetry"), CONFIG.backendApi.enabled && CONFIG.backendApi.sendTelemetry)
+                .setTooltip(i18n("config.telemetry.tooltip"))
+                .setDefaultValue(Config.DEFAULT.backendApi.enabled && Config.DEFAULT.backendApi.sendTelemetry)
+                .setSaveConsumer(value -> {
+                    CONFIG.backendApi.sendTelemetry = value;
+                    if (value) {
+                        CONFIG.backendApi.enabled = true;
+                    }
+                })
+                .build());
 
         builder.setSavingRunnable(() -> CONFIG.save());
 

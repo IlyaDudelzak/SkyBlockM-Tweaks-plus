@@ -1,8 +1,5 @@
 package despairscent.skyblockm.tweaks;
 
-import despairscent.skyblockm.tweaks.features.captcha.CaptchaDetector;
-import despairscent.skyblockm.tweaks.features.captcha.DependencyDownloader;
-import despairscent.skyblockm.tweaks.features.captcha.SmoothTargetBot;
 import despairscent.skyblockm.tweaks.features.itemdisplay.BarrierModelPlugin;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.GameMenuCalculatorButton;import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearReactorDetectorModule;import despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager;
@@ -30,9 +27,6 @@ public class ModLoader implements ClientModInitializer {
         CompactGenomeModule.init();
         EsTerminalScrollModule.init();
         InventoryDesyncFixModule.init();
-        CaptchaDetector.init();
-        SmoothTargetBot.register();
-        DependencyDownloader.initAsync();
         GameMenuCalculatorButton.init();
         NuclearReactorDetectorModule.init();
         despairscent.skyblockm.tweaks.features.keybinds.KeyBindingsManager.init();

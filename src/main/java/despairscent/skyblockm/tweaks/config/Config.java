@@ -74,7 +74,6 @@ public class Config {
     public SplashesConfig splashes = new SplashesConfig();
 
     public AutoReconnectConfig autoReconnect = new AutoReconnectConfig();
-    public AutomaticCaptchaConfig automaticCaptcha = new AutomaticCaptchaConfig();
     public BackendApiConfig backendApi = new BackendApiConfig();
     public NuclearCalculatorConfig nuclearCalculator = new NuclearCalculatorConfig();
     public UpdaterConfig updater = new UpdaterConfig();
@@ -244,15 +243,9 @@ public class Config {
         public boolean onlyCustomSplashes = false;
     }
 
-    public static class AutomaticCaptchaConfig {
-        public boolean enabled = true;
-        public boolean disablePlayerInput = true;
-    }
-
     public static class BackendApiConfig {
         public boolean enabled = true;
         public String serverUrl = "http://localhost:8080";
-        public boolean uploadCaptcha = true;
         public boolean sendTelemetry = true;
     }
 
@@ -344,9 +337,6 @@ public class Config {
                 if (config.autoReconnect.hubJoinDelaySeconds < 0) {
                     config.autoReconnect.hubJoinDelaySeconds = 0;
                 }
-            }
-            if (config.automaticCaptcha == null) {
-                config.automaticCaptcha = new AutomaticCaptchaConfig();
             }
             if (config.backendApi == null) {
                 config.backendApi = new BackendApiConfig();
