@@ -8,6 +8,7 @@
     "BarrierBlockMixin",
     "BarrierBlockRenderTypeMixin",
     "ChatHudMixin",
+    "ClientEntityHandlerMixin",
     "ClientPlayNetworkHandlerMixin",
     "ClientPlayerEntityMixin",
     "ClientWorldMixin",
@@ -30,6 +31,7 @@
     "ResourcePackProfileMixin",
     "ServerResourcePackProviderMixin",
     "SplashTextResourceSupplierMixin",
+    "SpriteContentsMixin",
     "TitleScreenMixin",
     "WorldRendererMixin"
   ],

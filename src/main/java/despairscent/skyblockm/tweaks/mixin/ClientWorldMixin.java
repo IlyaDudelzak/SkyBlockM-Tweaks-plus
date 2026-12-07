@@ -1,13 +1,18 @@
 package despairscent.skyblockm.tweaks.mixin;
-import despairscent.skyblockm.tweaks.ModUtils;
 
 import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
+import despairscent.skyblockm.tweaks.mixininner.IClientWorldBakingAccess;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.EntityList;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -15,7 +20,67 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
 @Mixin(value = ClientWorld.class, priority = 100)
-public class ClientWorldMixin {
+public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
+
+    @Shadow
+    @Final
+    EntityList entityList;
+
+    @Shadow
+    public abstract Iterable<Entity> getEntities();
+
+    @Unique
+    private final Int2ObjectOpenHashMap<Entity> skyblockm$visibleEntities = new Int2ObjectOpenHashMap<>();
+
+    @Override
+    public void skyblockm$setEntityTickSuppressed(Entity entity, boolean suppressed) {
+        if (entity == null) return;
+        if (suppressed) {
+            this.entityList.remove(entity);
+        } else if (!entity.isRemoved()) {
+            this.entityList.add(entity);
+        }
+    }
+
+    @Override
+    public void skyblockm$setEntityRenderHidden(Entity entity, boolean hidden) {
+        if (entity == null) return;
+        if (hidden) {
+            this.skyblockm$visibleEntities.remove(entity.getId());
+        } else if (!entity.isRemoved()) {
+            this.skyblockm$visibleEntities.put(entity.getId(), entity);
+        }
+    }
+
+    @Override
+    public void skyblockm$onEntityTracked(Entity entity) {
+        if (entity == null) return;
+        boolean hidden = CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
+                && entity instanceof IBakedDisplay baked
+                && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake());
+        if (!hidden) {
+            this.skyblockm$visibleEntities.put(entity.getId(), entity);
+        }
+    }
+
+    @Override
+    public void skyblockm$onEntityUntracked(Entity entity) {
+        if (entity == null) return;
+        this.skyblockm$visibleEntities.remove(entity.getId());
+        if (entity instanceof net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity) {
+            ItemDisplayBakingManager.removeEntityById(entity.getId());
+        }
+    }
+
+    @Override
+    public Iterable<Entity> skyblockm$getVisibleEntities() {
+        if (CONFIG != null && CONFIG.itemDisplayBaking != null
+                && CONFIG.itemDisplayBaking.enabled && CONFIG.itemDisplayBaking.hideBakeableEntities) {
+            return this.skyblockm$visibleEntities.values();
+        }
+        return this.getEntities();
+    }
+
     @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
     private void onHandleBlockUpdate(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
         ItemDisplayBakingManager.onBlockChanged(pos, state);
@@ -37,6 +102,7 @@ public class ClientWorldMixin {
 
     @Inject(method = "removeEntity", at = @At("HEAD"))
     private void onRemoveEntity(int entityId, Entity.RemovalReason reason, CallbackInfo ci) {
+        this.skyblockm$visibleEntities.remove(entityId);
         ItemDisplayBakingManager.removeEntityById(entityId);
     }
 }

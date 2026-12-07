@@ -43,7 +43,7 @@ public abstract class EntityMixin {
         if ((Object) this instanceof DisplayEntity.ItemDisplayEntity display) {
             if (Math.abs(MathHelper.wrapDegrees(display.getYaw() - yaw)) > 0.05f) {
                 ItemDisplayBakingManager.invalidateCache(display);
-                if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled && display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+                if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled && display instanceof IBakedDisplay baked && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake())) {
                     ItemDisplayBakingManager.onEntityDataChanged(display);
                 }
             }
@@ -55,7 +55,7 @@ public abstract class EntityMixin {
         if ((Object) this instanceof DisplayEntity.ItemDisplayEntity display) {
             if (Math.abs(MathHelper.wrapDegrees(display.getPitch() - pitch)) > 0.05f) {
                 ItemDisplayBakingManager.invalidateCache(display);
-                if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled && display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+                if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled && display instanceof IBakedDisplay baked && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake())) {
                     ItemDisplayBakingManager.onEntityDataChanged(display);
                 }
             }
@@ -70,7 +70,7 @@ public abstract class EntityMixin {
                 Math.abs(MathHelper.wrapDegrees(display.getYaw() - yaw)) > 0.05f ||
                 Math.abs(MathHelper.wrapDegrees(display.getPitch() - pitch)) > 0.05f) {
                 ItemDisplayBakingManager.invalidateCache(display);
-                if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+                if (display instanceof IBakedDisplay baked && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake())) {
                     ItemDisplayBakingManager.removeEntity(display);
                 }
             }
@@ -84,7 +84,7 @@ public abstract class EntityMixin {
                 Math.abs(MathHelper.wrapDegrees(display.getYaw() - yaw)) > 0.05f ||
                 Math.abs(MathHelper.wrapDegrees(display.getPitch() - pitch)) > 0.05f) {
                 ItemDisplayBakingManager.invalidateCache(display);
-                if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+                if (display instanceof IBakedDisplay baked && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake())) {
                     ItemDisplayBakingManager.removeEntity(display);
                 }
             }

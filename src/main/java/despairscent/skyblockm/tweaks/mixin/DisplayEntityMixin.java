@@ -19,7 +19,10 @@ import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 public abstract class DisplayEntityMixin implements IBakedDisplay {
 
     @Unique
-    private boolean skyblockm$isBaked = false;
+    private volatile boolean skyblockm$isBaked = false;
+
+    @Unique
+    private volatile boolean skyblockm$isPendingBake = false;
 
     @Override
     public boolean skyblockm$isBaked() {
@@ -29,6 +32,16 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
     @Override
     public void skyblockm$setBaked(boolean baked) {
         this.skyblockm$isBaked = baked;
+    }
+
+    @Override
+    public boolean skyblockm$isPendingBake() {
+        return this.skyblockm$isPendingBake;
+    }
+
+    @Override
+    public void skyblockm$setPendingBake(boolean pending) {
+        this.skyblockm$isPendingBake = pending;
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
@@ -67,7 +80,7 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
         }
         if ((Object) this instanceof DisplayEntity.ItemDisplayEntity display) {
             ItemDisplayBakingManager.invalidateCache(display);
-            if (this.skyblockm$isBaked) {
+            if (this.skyblockm$isBaked || this.skyblockm$isPendingBake) {
                 try {
                     this.skyblockm$refreshData(false, 0.0f);
                 } catch (Throwable ignored) {}

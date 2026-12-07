@@ -14,6 +14,8 @@ public class ItemDisplayBakingConfig {
 
     public boolean enabled = true;
     public BakingMode mode = BakingMode.CLASSIC;
+    public boolean asyncBaking = true;
+    public boolean bakeTranslucent = true;
     public double maxBakeSize = 10.0;
     public int bakeDelayTicks = 0;
     public double chunkSettleTime = 0.0;

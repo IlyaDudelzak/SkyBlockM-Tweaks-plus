@@ -1,200 +1,157 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
-//? if >=1.21.11 {
-
+import despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig;
+import despairscent.skyblockm.tweaks.mixininner.IClientWorldBakingAccess;
+//? if >=1.21.8 {
 import despairscent.skyblockm.tweaks.mixininner.IItemRenderStateAccessor;
 import despairscent.skyblockm.tweaks.mixininner.ILayerRenderStateAccessor;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.BlockRenderLayer;
-import net.minecraft.client.render.BlockRenderLayers;
 import net.minecraft.client.render.item.ItemRenderState;
+import net.minecraft.client.render.model.json.Transformation;
+import net.minecraft.component.ComponentChanges;
+import net.minecraft.item.ItemDisplayContext;
+//?} else {
+/*import despairscent.skyblockm.tweaks.mixininner.IMinecraftClientAccessor;
+import net.minecraft.client.color.item.ItemColors;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.RenderLayers;
+import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.util.math.Direction;
+*///?}
+//? if >=1.21.11 {
+import net.minecraft.client.render.BlockRenderLayers;
+//?} elif =1.21.8 {
+/*import net.minecraft.client.render.RenderLayers;
+*///?}
+//? if =1.21.3 {
+/*import net.minecraft.component.ComponentChanges;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.DyedColorComponent;
+import net.minecraft.item.ModelTransformationMode;
+*///?} elif =1.21.1 {
+/*import net.minecraft.client.render.model.json.ModelTransformationMode;
+import net.minecraft.component.ComponentChanges;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.DyedColorComponent;
+*///?} elif <1.21 {
+/*import net.minecraft.client.render.model.json.ModelTransformationMode;
+import net.minecraft.nbt.NbtCompound;
+*///?}
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.model.BakedQuad;
+import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.item.BlockItem;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.math.AffineTransformation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkSectionPos;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
+import net.minecraft.world.World;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
 public class ItemDisplayBakingManager {
-    public static class BakedQuadInfo {
-        public final BakedQuad quad;
-        public final Matrix4f matrix;
-        public final BlockRenderLayer renderLayer;
-        public final int tintColor;
 
-        public BakedQuadInfo(BakedQuad quad, Matrix4f matrix, BlockRenderLayer renderLayer, int tintColor) {
-            this.quad = quad;
-            this.matrix = matrix;
-            this.renderLayer = renderLayer;
-            this.tintColor = tintColor;
-        }
-    }
+    private static final int MAX_MODEL_CACHE_SIZE = 4096;
+    private static final long COMMIT_BUDGET_NANOS = 1_500_000L; // 1.5 ms per tick max on main thread
+
+    private static final byte STATE_PENDING = 1;
+    private static final byte STATE_BAKED = 2;
+    private static final byte STATE_NOT_BAKEABLE = 3;
+
+    // Diagnostic reject reasons (for /sbm_baking_stats)
+    public static final byte REASON_NONE = 0;
+    public static final byte REASON_NO_BARRIER = 1;
+    public static final byte REASON_BILLBOARD = 2;
+    public static final byte REASON_EMPTY_ITEM = 3;
+    public static final byte REASON_TRANSLUCENT_DISABLED = 4;
+    public static final byte REASON_SPECIAL_OR_EMPTY_MODEL = 5;
+    public static final byte REASON_TOO_LARGE = 6;
+
+    //? if <1.21.8 {
+    /*private static final Direction[] ALL_DIRECTIONS = new Direction[]{
+            null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST
+    };
+    *///?}
 
     public static class BakedEntityInfo {
         public final int entityId;
-        public final BlockPos pos;
-        public final ItemStack itemStack;
-        public final List<BakedQuadInfo> quads;
-        public final Matrix4f matrix;
-        public final Object itemTransform;
-        public final Object renderState;
-        public final Object data;
+        public final BlockPos pos; // anchor BARRIER pos
+        public final ModelCacheKey modelKey;
+        public final PreBakedQuad.PackedQuads packedQuads;
         public final float yaw;
         public final float pitch;
         public final double x, y, z;
-        public final net.minecraft.util.math.AffineTransformation affineTransformation;
+        public final AffineTransformation affineTransformation;
 
-        public BakedEntityInfo(DisplayEntity.ItemDisplayEntity display, BlockPos pos) {
-            this.entityId = display.getId();
+        public BakedEntityInfo(
+                int entityId,
+                BlockPos pos,
+                ModelCacheKey modelKey,
+                PreBakedQuad.PackedQuads packedQuads,
+                float yaw,
+                float pitch,
+                double x,
+                double y,
+                double z,
+                AffineTransformation affineTransformation
+        ) {
+            this.entityId = entityId;
             this.pos = pos;
-            this.yaw = display.getYaw();
-            this.pitch = display.getPitch();
-            this.x = display.getX();
-            this.y = display.getY();
-            this.z = display.getZ();
-
-            var rs = display.getRenderState();
-            this.renderState = rs;
-            net.minecraft.util.math.AffineTransformation affine = null;
-            if (rs != null) {
-                try {
-                    affine = rs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            this.affineTransformation = affine;
-            this.data = display.getData();
-            
-            ItemStack stack = ItemStack.EMPTY;
-            Object transform = null;
-            List<BakedQuadInfo> bakedQuads = new ArrayList<>();
-            MatrixStack ms = new MatrixStack();
-            try {
-                var d = display.getData();
-                if (d != null && !d.itemStack().isEmpty()) {
-                    stack = d.itemStack().copy();
-                    transform = d.itemTransform();
-
-                    float rx = (float) (display.getX() - pos.getX());
-                    float ry = (float) (display.getY() - pos.getY());
-                    float rz = (float) (display.getZ() - pos.getZ());
-                    ms.translate(rx, ry, rz);
-                    
-                    org.joml.Quaternionf billboardRot = new org.joml.Quaternionf().rotationYXZ(
-                        (float) Math.toRadians(-display.getYaw()),
-                        (float) Math.toRadians(display.getPitch()),
-                        0.0f
-                    );
-                    ms.multiply(billboardRot);
-                    
-                    if (affine != null) {
-                        ms.multiplyPositionMatrix(affine.getMatrix());
-                    }
-                    
-                    ms.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.PI));
-                    Matrix4f baseMatrix = new Matrix4f(ms.peek().getPositionMatrix());
-
-                    MinecraftClient client = MinecraftClient.getInstance();
-                    if (client != null && client.getItemModelManager() != null) {
-                        ItemRenderState itemRenderState = new ItemRenderState();
-                        client.getItemModelManager().updateForNonLivingEntity(itemRenderState, stack, d.itemTransform(), display);
-
-                        if (itemRenderState instanceof IItemRenderStateAccessor itemAccessor) {
-                            int layerCount = itemAccessor.skyblockm$getLayerCount();
-                            ItemRenderState.LayerRenderState[] layers = itemAccessor.skyblockm$getLayers();
-                            for (int l = 0; l < layerCount && l < layers.length; l++) {
-                                ItemRenderState.LayerRenderState layer = layers[l];
-                                if (layer instanceof ILayerRenderStateAccessor layerAccessor) {
-                                    if (layerAccessor.skyblockm$getSpecialModelType() != null) {
-                                        continue;
-                                    }
-                                    net.minecraft.client.render.model.json.Transformation trans = layerAccessor.skyblockm$getTransform();
-                                    MatrixStack layerMs = new MatrixStack();
-                                    layerMs.multiplyPositionMatrix(baseMatrix);
-                                    if (trans != null) {
-                                        trans.apply(d.itemTransform().isLeftHand(), layerMs.peek());
-                                    }
-                                    Matrix4f layerMatrix = new Matrix4f(layerMs.peek().getPositionMatrix());
-
-                                    int[] tints = layerAccessor.skyblockm$getTints();
-                                    List<BakedQuad> layerQuads = layer.getQuads();
-                                    if (layerQuads != null) {
-                                        for (BakedQuad quad : layerQuads) {
-                                            BlockRenderLayer quadRenderLayer = BlockRenderLayer.CUTOUT;
-                                            if (SpriteTranslucencyCache.isTranslucent(quad.sprite())) {
-                                                quadRenderLayer = BlockRenderLayer.TRANSLUCENT;
-                                            } else if (stack.getItem() instanceof BlockItem blockItem && !stack.isOf(net.minecraft.item.Items.BARRIER)) {
-                                                BlockRenderLayer blockLayer = BlockRenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
-                                                if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
-                                                    quadRenderLayer = BlockRenderLayer.TRANSLUCENT;
-                                                }
-                                            }
-                                            int tintColor = -1;
-                                            if (quad.hasTint() && quad.tintIndex() >= 0 && tints != null && quad.tintIndex() < tints.length) {
-                                                tintColor = tints[quad.tintIndex()];
-                                            }
-                                            bakedQuads.add(new BakedQuadInfo(quad, layerMatrix, quadRenderLayer, tintColor));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                // ignore
-            }
-            this.itemStack = stack;
-            this.itemTransform = transform;
-            this.quads = bakedQuads;
-            this.matrix = ms.peek().getPositionMatrix();
+            this.modelKey = modelKey;
+            this.packedQuads = packedQuads;
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.affineTransformation = affineTransformation;
         }
 
         public boolean matches(DisplayEntity.ItemDisplayEntity display) {
             return this.entityId == display.getId();
         }
 
-        public boolean hasSameVisual(DisplayEntity.ItemDisplayEntity display) {
-            if (Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.yaw - display.getYaw())) > 0.01f ||
-                Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.pitch - display.getPitch())) > 0.01f) {
+        public boolean hasSameVisual(BakedEntityInfo other) {
+            if (Math.abs(MathHelper.wrapDegrees(this.yaw - other.yaw)) > 0.01f
+                    || Math.abs(MathHelper.wrapDegrees(this.pitch - other.pitch)) > 0.01f) {
                 return false;
             }
-            if (Math.abs(this.x - display.getX()) > 0.001 || Math.abs(this.y - display.getY()) > 0.001 || Math.abs(this.z - display.getZ()) > 0.001) {
+            if (Math.abs(this.x - other.x) > 0.001
+                    || Math.abs(this.y - other.y) > 0.001
+                    || Math.abs(this.z - other.z) > 0.001) {
                 return false;
             }
-            var d = display.getData();
-            if (d == null) return false;
-            ItemStack otherStack = d.itemStack();
-            if (otherStack.isEmpty()) return false;
-            if (!ItemStack.areEqual(this.itemStack, otherStack) || !java.util.Objects.equals(this.itemTransform, d.itemTransform())) {
+            if (!Objects.equals(this.modelKey, other.modelKey)) {
                 return false;
             }
-            var currentRs = display.getRenderState();
-            net.minecraft.util.math.AffineTransformation currentAffine = null;
-            if (currentRs != null) {
-                try {
-                    currentAffine = currentRs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            if (!java.util.Objects.equals(this.affineTransformation, currentAffine)) {
-                return false;
-            }
-            return true;
+            return Objects.equals(this.affineTransformation, other.affineTransformation);
         }
     }
 
-    private static class BoxCacheEntry {
+    private static final class BoxCacheEntry {
         Object renderState;
         Object data;
         double x, y, z;
@@ -202,22 +159,687 @@ public class ItemDisplayBakingManager {
         Box cachedBox;
     }
 
-    private static final ConcurrentHashMap<BlockPos, CopyOnWriteArrayList<BakedEntityInfo>> STATIC_DISPLAYS = new ConcurrentHashMap<>();
+    private static final class EntityState {
+        volatile byte status;
+        volatile byte rejectReason;
+        long generation;
+        BlockPos entityPos;
+        BlockPos anchorPos;
+        double x, y, z;
+        float yaw, pitch;
+        Object renderState;
+        Object data;
+
+        void update(byte status, byte rejectReason, long generation, BlockPos entityPos, BlockPos anchorPos,
+                    double x, double y, double z, float yaw, float pitch, Object renderState, Object data) {
+            this.status = status;
+            this.rejectReason = rejectReason;
+            this.generation = generation;
+            this.entityPos = entityPos;
+            this.anchorPos = anchorPos;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.renderState = renderState;
+            this.data = data;
+        }
+
+        boolean matches(BlockPos entityPos, double x, double y, double z, float yaw, float pitch, Object rs, Object data, long gen) {
+            return this.generation == gen
+                    && this.entityPos != null && this.entityPos.equals(entityPos)
+                    && this.x == x && this.y == y && this.z == z
+                    && this.yaw == yaw && this.pitch == pitch
+                    && this.renderState == rs
+                    && this.data == data;
+        }
+    }
+
+    private static final class EntityBakeSnapshot {
+        final long generation;
+        final int entityId;
+        final BlockPos entityPos;
+        final BlockPos anchorPos;
+        final double x, y, z;
+        final float yaw, pitch;
+        final ItemStack itemStack;
+        final Object itemTransform;
+        final AffineTransformation affine;
+        final Object sourceRenderState;
+        final Object sourceData;
+        final double maxBakeSize;
+        final boolean bakeTranslucent;
+
+        EntityBakeSnapshot(
+                long generation,
+                int entityId,
+                BlockPos entityPos,
+                BlockPos anchorPos,
+                double x, double y, double z,
+                float yaw, float pitch,
+                ItemStack itemStack,
+                Object itemTransform,
+                AffineTransformation affine,
+                Object sourceRenderState,
+                Object sourceData,
+                double maxBakeSize,
+                boolean bakeTranslucent
+        ) {
+            this.generation = generation;
+            this.entityId = entityId;
+            this.entityPos = entityPos;
+            this.anchorPos = anchorPos;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.itemStack = itemStack;
+            this.itemTransform = itemTransform;
+            this.affine = affine;
+            this.sourceRenderState = sourceRenderState;
+            this.sourceData = sourceData;
+            this.maxBakeSize = maxBakeSize;
+            this.bakeTranslucent = bakeTranslucent;
+        }
+    }
+
+    private static final class BakeResult {
+        final long generation;
+        final int entityId;
+        final BlockPos entityPos;
+        final BlockPos anchorPos;
+        final double x, y, z;
+        final float yaw, pitch;
+        final Object sourceRenderState;
+        final Object sourceData;
+        final boolean bakeable;
+        final byte rejectReason;
+        final BakedEntityInfo bakedInfo;
+        final Box worldBox;
+
+        BakeResult(
+                EntityBakeSnapshot snap,
+                boolean bakeable,
+                byte rejectReason,
+                BakedEntityInfo bakedInfo,
+                Box worldBox
+        ) {
+            this.generation = snap.generation;
+            this.entityId = snap.entityId;
+            this.entityPos = snap.entityPos;
+            this.anchorPos = snap.anchorPos;
+            this.x = snap.x;
+            this.y = snap.y;
+            this.z = snap.z;
+            this.yaw = snap.yaw;
+            this.pitch = snap.pitch;
+            this.sourceRenderState = snap.sourceRenderState;
+            this.sourceData = snap.sourceData;
+            this.bakeable = bakeable;
+            this.rejectReason = rejectReason;
+            this.bakedInfo = bakedInfo;
+            this.worldBox = worldBox;
+        }
+    }
+
+    public static final class ModelCacheKey {
+        final Item item;
+        final Object extra;
+        final Object transform;
+        final int hash;
+
+        ModelCacheKey(Item item, Object extra, Object transform) {
+            this.item = item;
+            this.extra = extra;
+            this.transform = transform;
+            int h = System.identityHashCode(item);
+            h = 31 * h + Objects.hashCode(extra);
+            h = 31 * h + Objects.hashCode(transform);
+            this.hash = h;
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof ModelCacheKey other)) return false;
+            return this.item == other.item
+                    && Objects.equals(this.transform, other.transform)
+                    && Objects.equals(this.extra, other.extra);
+        }
+    }
+
+    private static final class ResolvedLayer {
+        //? if >=1.21.8 {
+        final Transformation transform;
+        final boolean leftHand;
+        //?} else {
+        /*final BakedModel itemModel;
+        *///?}
+        final BakedQuad[] quads;
+        final int[] tintColors;
+        final byte[] layerIds;
+
+        //? if >=1.21.8 {
+        ResolvedLayer(Transformation transform, boolean leftHand, BakedQuad[] quads, int[] tintColors, byte[] layerIds) {
+            this.transform = transform;
+            this.leftHand = leftHand;
+            this.quads = quads;
+            this.tintColors = tintColors;
+            this.layerIds = layerIds;
+        }
+        //?} else {
+        /*ResolvedLayer(BakedModel itemModel, BakedQuad[] quads, int[] tintColors, byte[] layerIds) {
+            this.itemModel = itemModel;
+            this.quads = quads;
+            this.tintColors = tintColors;
+            this.layerIds = layerIds;
+        }
+        *///?}
+    }
+
+    private static final class ResolvedItemModel {
+        static final ResolvedItemModel NOT_BAKEABLE = new ResolvedItemModel(null, false, false, new Box(0, 0, 0, 1, 1, 1), new ResolvedLayer[0]);
+
+        final ModelCacheKey canonicalKey;
+        final boolean bakeableModel;
+        final boolean hasTranslucentQuads;
+        final Box rawBounds;
+        final ResolvedLayer[] layers;
+
+        ResolvedItemModel(ModelCacheKey canonicalKey, boolean bakeableModel, boolean hasTranslucentQuads, Box rawBounds, ResolvedLayer[] layers) {
+            this.canonicalKey = canonicalKey;
+            this.bakeableModel = bakeableModel;
+            this.hasTranslucentQuads = hasTranslucentQuads;
+            this.rawBounds = rawBounds;
+            this.layers = layers;
+        }
+    }
+
+    private static final ConcurrentHashMap<BlockPos, BakedEntityInfo[]> STATIC_DISPLAYS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, BlockPos> ENTITY_ID_TO_POS = new ConcurrentHashMap<>();
+    private static final Set<Integer> PENDING_CULLED_ENTITIES = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<Integer, BoxCacheEntry> BOX_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Integer, EntityState> ENTITY_STATES = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<ModelCacheKey, ResolvedItemModel> MODEL_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Long> PENDING_SECTION_REBUILDS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Long> SECTION_LAST_REBUILD = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, Long> ENTITY_LAST_UPDATE = new ConcurrentHashMap<>();
+    private static final ConcurrentLinkedQueue<Integer> PENDING_TICK_SUPPRESS = new ConcurrentLinkedQueue<>();
+    private static long LAST_PLAYER_CHUNK_REBUILD = 0L;
+    private static boolean LAST_ENABLED_STATE = true;
+    private static boolean LAST_BAKE_TRANSLUCENT_STATE = true;
+
+    private static final AsyncBakingWorker<EntityBakeSnapshot, BakeResult> WORKER =
+            new AsyncBakingWorker<>("SkyBlockM-ItemDisplay-Baker", ItemDisplayBakingManager::bakeSnapshot);
+
+    private static World getEntityWorldCompat(DisplayEntity.ItemDisplayEntity display) {
+        //? if >=1.21.11 {
+        return display.getEntityWorld();
+        //?} else {
+        /*return display.getWorld();
+        *///?}
+    }
+
+    private static boolean isTranslucentBlockItem(ItemStack stack) {
+        if (stack.getItem() instanceof BlockItem blockItem && !stack.isOf(Items.BARRIER)) {
+            //? if >=1.21.11 {
+            return BlockRenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState()) == BlockRenderLayer.TRANSLUCENT;
+            //?} elif =1.21.8 {
+            /*return RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState()) == BlockRenderLayer.TRANSLUCENT;
+            *///?} else {
+            /*return RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState()) == RenderLayer.getTranslucent();
+            *///?}
+        }
+        return false;
+    }
+
+    private static BlockPos findBarrierAnchor(World world, BlockPos pos) {
+        BlockState state = world.getBlockState(pos);
+        if (state.isOf(Blocks.BARRIER)) {
+            return pos;
+        }
+        if (!state.isAir()) {
+            return null;
+        }
+        // Hollow multiblock center (e.g. 3x3x2 blast furnace coil or 3x3x3 vacuum furnace coil):
+        // Check directly below first (y-1, y-2), then y+1 and horizontal neighbors.
+        BlockPos check = pos.down();
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        check = pos.down(2);
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        check = pos.up();
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        check = pos.north();
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        check = pos.south();
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        check = pos.east();
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        check = pos.west();
+        if (world.getBlockState(check).isOf(Blocks.BARRIER)) return check;
+        return null;
+    }
+
+    private static ModelCacheKey createModelKey(ItemStack stack, Object transform) {
+        //? if >=1.21 {
+        ComponentChanges changes = stack.getComponentChanges();
+        return new ModelCacheKey(stack.getItem(), changes, transform);
+        //?} else {
+        /*NbtCompound nbt = stack.getNbt();
+        NbtCompound nbtCopy = nbt != null ? nbt.copy() : null;
+        return new ModelCacheKey(stack.getItem(), nbtCopy, transform);
+        *///?}
+    }
+
+    private static ResolvedItemModel getOrResolveModel(ItemStack stack, Object itemTransform) {
+        if (stack == null || stack.isEmpty()) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+        ModelCacheKey key = createModelKey(stack, itemTransform);
+        ResolvedItemModel cached = MODEL_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+
+        ResolvedItemModel resolved = resolveItemModel(key, stack, itemTransform);
+        if (MODEL_CACHE.size() >= MAX_MODEL_CACHE_SIZE) {
+            MODEL_CACHE.clear();
+        }
+        ResolvedItemModel existing = MODEL_CACHE.putIfAbsent(key, resolved);
+        return existing != null ? existing : resolved;
+    }
+
+    //? if <1.21.8 {
+    /*private static int getFallbackDyedColor(ItemStack stack) {
+        return getFallbackDyedColorImpl(stack);
+    }
+    *///?}
+
+    //? if =1.21.3 || =1.21.1 {
+    /*private static int getFallbackDyedColorImpl(ItemStack stack) {
+        try {
+            DyedColorComponent dyed = stack.get(DataComponentTypes.DYED_COLOR);
+            if (dyed != null) {
+                return 0xFF000000 | dyed.rgb();
+            }
+        } catch (Throwable ignored) {}
+        return -1;
+    }
+    *///?} elif <1.21 {
+    /*private static int getFallbackDyedColorImpl(ItemStack stack) {
+        try {
+            if (stack.hasNbt() && stack.getSubNbt("display") != null) {
+                NbtCompound displayTag = stack.getSubNbt("display");
+                if (displayTag.contains("color", 99)) {
+                    return 0xFF000000 | displayTag.getInt("color");
+                }
+            }
+        } catch (Throwable ignored) {}
+        return -1;
+    }
+    *///?}
+
+    private static ResolvedItemModel resolveItemModel(ModelCacheKey canonicalKey, ItemStack stack, Object itemTransform) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+
+        boolean translucentBlockItem = isTranslucentBlockItem(stack);
+
+        //? if >=1.21.8 {
+        if (client.getItemModelManager() == null) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+        ItemDisplayContext ctx = (itemTransform instanceof ItemDisplayContext idc) ? idc : ItemDisplayContext.NONE;
+        ItemRenderState itemRenderState = new ItemRenderState();
+        try {
+            client.getItemModelManager().clearAndUpdate(itemRenderState, stack, ctx, null, null, 0);
+        } catch (Throwable t) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+        if (itemRenderState.isEmpty()) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+
+        Box rawBounds = itemRenderState.getModelBoundingBox();
+        if (rawBounds == null) {
+            rawBounds = new Box(0, 0, 0, 1, 1, 1);
+        }
+        ModelBoundsCache.putCachedBounds(stack, ctx, rawBounds);
+
+        boolean hasTranslucent = translucentBlockItem;
+        List<ResolvedLayer> resolvedLayers = new ArrayList<>();
+
+        if (itemRenderState instanceof IItemRenderStateAccessor itemAccessor) {
+            int layerCount = itemAccessor.skyblockm$getLayerCount();
+            ItemRenderState.LayerRenderState[] layers = itemAccessor.skyblockm$getLayers();
+            boolean isLeftHand = ctx.isLeftHand();
+
+            for (int l = 0; l < layerCount && l < layers.length; l++) {
+                ItemRenderState.LayerRenderState layer = layers[l];
+                if (!(layer instanceof ILayerRenderStateAccessor layerAccessor)) {
+                    continue;
+                }
+                if (layerAccessor.skyblockm$getSpecialModelType() != null) {
+                    return ResolvedItemModel.NOT_BAKEABLE;
+                }
+
+                List<BakedQuad> layerQuads = layer.getQuads();
+                if (layerQuads == null || layerQuads.isEmpty()) {
+                    continue;
+                }
+
+                int[] tints = layerAccessor.skyblockm$getTints();
+                Transformation trans = layerAccessor.skyblockm$getTransform();
+                int qCount = layerQuads.size();
+                BakedQuad[] qArr = new BakedQuad[qCount];
+                int[] tintArr = new int[qCount];
+                byte[] layerIdArr = new byte[qCount];
+
+                for (int q = 0; q < qCount; q++) {
+                    BakedQuad quad = layerQuads.get(q);
+                    Sprite sprite = quad.sprite();
+                    boolean quadTranslucent = translucentBlockItem || SpriteTranslucencyCache.isTranslucent(sprite);
+                    if (quadTranslucent) {
+                        hasTranslucent = true;
+                    }
+
+                    int tintColor = -1;
+                    if (quad.hasTint() && quad.tintIndex() >= 0 && tints != null && quad.tintIndex() < tints.length) {
+                        tintColor = tints[quad.tintIndex()];
+                    }
+                    qArr[q] = quad;
+                    tintArr[q] = tintColor;
+                    layerIdArr[q] = quadTranslucent ? PreBakedQuad.LAYER_TRANSLUCENT : PreBakedQuad.LAYER_CUTOUT;
+                }
+
+                resolvedLayers.add(new ResolvedLayer(trans, isLeftHand, qArr, tintArr, layerIdArr));
+            }
+        }
+
+        if (resolvedLayers.isEmpty()) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+        return new ResolvedItemModel(canonicalKey, true, hasTranslucent, rawBounds, resolvedLayers.toArray(new ResolvedLayer[0]));
+        //?} else {
+        /*if (client.getItemRenderer() == null) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+        BakedModel model;
+        try {
+            model = client.getItemRenderer().getModel(stack, null, null, 0);
+        } catch (Throwable t) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+        if (model == null || model.isBuiltin()) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+
+        ItemColors itemColors = null;
+        if (client instanceof IMinecraftClientAccessor accessor) {
+            itemColors = accessor.skyblockm$getItemColors();
+        }
+
+        List<BakedQuad> allQuads = new ArrayList<>();
+        try {
+            net.minecraft.util.math.random.Random random = net.minecraft.util.math.random.Random.create(42L);
+            for (Direction dir : ALL_DIRECTIONS) {
+                List<BakedQuad> quads = model.getQuads(null, dir, random);
+                if (quads == null || quads.isEmpty()) continue;
+                allQuads.addAll(quads);
+            }
+        } catch (Throwable t) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+
+        if (allQuads.isEmpty()) {
+            return ResolvedItemModel.NOT_BAKEABLE;
+        }
+
+        boolean hasTranslucent = translucentBlockItem;
+        int qCount = allQuads.size();
+        BakedQuad[] qArr = new BakedQuad[qCount];
+        int[] tintArr = new int[qCount];
+        byte[] layerIdArr = new byte[qCount];
+
+        for (int q = 0; q < qCount; q++) {
+            BakedQuad quad = allQuads.get(q);
+            boolean quadTranslucent = translucentBlockItem || SpriteTranslucencyCache.isTranslucent(quad.getSprite());
+            if (quadTranslucent) {
+                hasTranslucent = true;
+            }
+
+            int itemColor = -1;
+            if (quad.hasColor()) {
+                if (itemColors != null) {
+                    try {
+                        itemColor = itemColors.getColor(stack, quad.getColorIndex());
+                    } catch (Throwable ignored) {}
+                }
+                if (itemColor == -1) {
+                    itemColor = getFallbackDyedColor(stack);
+                }
+            }
+            qArr[q] = quad;
+            tintArr[q] = itemColor;
+            layerIdArr[q] = quadTranslucent ? PreBakedQuad.LAYER_TRANSLUCENT : PreBakedQuad.LAYER_CUTOUT;
+        }
+
+        Box rawBounds = ModelBoundsCache.getBoundsForModel(model);
+        ResolvedLayer layer = new ResolvedLayer(model, qArr, tintArr, layerIdArr);
+        return new ResolvedItemModel(canonicalKey, true, hasTranslucent, rawBounds, new ResolvedLayer[]{layer});
+        *///?}
+    }
+
+    private static Box transformRawBounds(Box rawBounds, Matrix4f matrix, double dx, double dy, double dz) {
+        float m00 = matrix.m00(), m10 = matrix.m10(), m20 = matrix.m20(), m30 = matrix.m30();
+        float m01 = matrix.m01(), m11 = matrix.m11(), m21 = matrix.m21(), m31 = matrix.m31();
+        float m02 = matrix.m02(), m12 = matrix.m12(), m22 = matrix.m22(), m32 = matrix.m32();
+
+        float bx0 = (float) rawBounds.minX, bx1 = (float) rawBounds.maxX;
+        float by0 = (float) rawBounds.minY, by1 = (float) rawBounds.maxY;
+        float bz0 = (float) rawBounds.minZ, bz1 = (float) rawBounds.maxZ;
+
+        double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+
+        for (int i = 0; i < 8; i++) {
+            float cx = ((i & 1) == 0) ? bx0 : bx1;
+            float cy = ((i & 2) == 0) ? by0 : by1;
+            float cz = ((i & 4) == 0) ? bz0 : bz1;
+
+            double wx = (m00 * cx + m10 * cy + m20 * cz + m30) + dx;
+            double wy = (m01 * cx + m11 * cy + m21 * cz + m31) + dy;
+            double wz = (m02 * cx + m12 * cy + m22 * cz + m32) + dz;
+
+            if (wx < minX) minX = wx;
+            if (wy < minY) minY = wy;
+            if (wz < minZ) minZ = wz;
+            if (wx > maxX) maxX = wx;
+            if (wy > maxY) maxY = wy;
+            if (wz > maxZ) maxZ = wz;
+        }
+
+        return new Box(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private static BakeResult bakeSnapshot(EntityBakeSnapshot snap) {
+        if (snap.generation != WORKER.getGeneration()) {
+            return null;
+        }
+
+        ResolvedItemModel resolved = getOrResolveModel(snap.itemStack, snap.itemTransform);
+        if (!resolved.bakeableModel || resolved.layers.length == 0) {
+            return new BakeResult(snap, false, REASON_SPECIAL_OR_EMPTY_MODEL, null, null);
+        }
+        if (resolved.hasTranslucentQuads && !snap.bakeTranslucent) {
+            return new BakeResult(snap, false, REASON_TRANSLUCENT_DISABLED, null, null);
+        }
+
+        MatrixStack boundsMs = new MatrixStack();
+        Quaternionf billboardRot = new Quaternionf().rotationYXZ(
+                (float) Math.toRadians(-snap.yaw),
+                (float) Math.toRadians(snap.pitch),
+                0.0f
+        );
+        boundsMs.multiply(billboardRot);
+        if (snap.affine != null) {
+            boundsMs.multiplyPositionMatrix(snap.affine.getMatrix());
+        }
+        boundsMs.multiply(RotationAxis.POSITIVE_Y.rotation((float) Math.PI));
+
+        //? if <1.21.8 {
+        /*BakedModel itemModel = resolved.layers[0].itemModel;
+        if (itemModel != null && snap.itemTransform instanceof ModelTransformationMode mode) {
+            itemModel.getTransformation().getTransformation(mode).apply(false, boundsMs);
+        }
+        boundsMs.translate(-0.5f, -0.5f, -0.5f);
+        *///?}
+
+        Matrix4f boundsMatrix = boundsMs.peek().getPositionMatrix();
+        Box worldBox = transformRawBounds(resolved.rawBounds, boundsMatrix, snap.x, snap.y, snap.z);
+
+        double sizeX = worldBox.maxX - worldBox.minX;
+        double sizeY = worldBox.maxY - worldBox.minY;
+        double sizeZ = worldBox.maxZ - worldBox.minZ;
+        if (sizeX > snap.maxBakeSize || sizeY > snap.maxBakeSize || sizeZ > snap.maxBakeSize) {
+            return new BakeResult(snap, false, REASON_TOO_LARGE, null, worldBox);
+        }
+
+        float rx = (float) (snap.x - snap.anchorPos.getX());
+        float ry = (float) (snap.y - snap.anchorPos.getY());
+        float rz = (float) (snap.z - snap.anchorPos.getZ());
+
+        Matrix4f baseMatrix = new Matrix4f().translation(rx, ry, rz).mul(boundsMatrix);
+
+        int totalQuads = 0;
+        for (ResolvedLayer layer : resolved.layers) {
+            totalQuads += layer.quads.length;
+        }
+        PreBakedQuad.Builder builder = new PreBakedQuad.Builder(totalQuads);
+
+        //? if >=1.21.8 {
+        for (ResolvedLayer layer : resolved.layers) {
+            Matrix4f layerMatrix;
+            if (layer.transform != null) {
+                MatrixStack layerMs = new MatrixStack();
+                layerMs.multiplyPositionMatrix(baseMatrix);
+                layer.transform.apply(layer.leftHand, layerMs.peek());
+                layerMatrix = layerMs.peek().getPositionMatrix();
+            } else {
+                layerMatrix = baseMatrix;
+            }
+            boolean flipWinding = layerMatrix.determinant() < 0.0f;
+            for (int i = 0; i < layer.quads.length; i++) {
+                builder.addQuad(layer.quads[i], layerMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i]);
+            }
+        }
+        //?} else {
+        /*boolean flipWinding = baseMatrix.determinant() < 0.0f;
+        ResolvedLayer layer = resolved.layers[0];
+        for (int i = 0; i < layer.quads.length; i++) {
+            builder.addQuad(layer.quads[i], baseMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i]);
+        }
+        *///?}
+
+        PreBakedQuad.PackedQuads packed = builder.build();
+        if (packed == null) {
+            return new BakeResult(snap, false, REASON_SPECIAL_OR_EMPTY_MODEL, null, worldBox);
+        }
+
+        BakedEntityInfo info = new BakedEntityInfo(
+                snap.entityId,
+                snap.anchorPos,
+                resolved.canonicalKey,
+                packed,
+                snap.yaw,
+                snap.pitch,
+                snap.x,
+                snap.y,
+                snap.z,
+                snap.affine
+        );
+        return new BakeResult(snap, true, REASON_NONE, info, worldBox);
+    }
+
+    private static void setRenderHidden(World world, Entity entity, boolean hidden) {
+        if (world instanceof IClientWorldBakingAccess access) {
+            access.skyblockm$setEntityRenderHidden(entity, hidden);
+        }
+    }
+
+    private static void setTickSuppressedNow(World world, Entity entity, boolean suppressed) {
+        if (world instanceof IClientWorldBakingAccess access) {
+            access.skyblockm$setEntityTickSuppressed(entity, suppressed);
+        }
+    }
+
+    private static boolean removeFromStaticDisplays(BlockPos anchorPos, int entityId) {
+        if (anchorPos == null) return false;
+        boolean[] removed = new boolean[1];
+        STATIC_DISPLAYS.computeIfPresent(anchorPos, (k, arr) -> {
+            int idx = -1;
+            for (int i = 0; i < arr.length; i++) {
+                if (arr[i].entityId == entityId) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx == -1) return arr;
+            removed[0] = true;
+            if (arr.length == 1) return null;
+            BakedEntityInfo[] next = new BakedEntityInfo[arr.length - 1];
+            System.arraycopy(arr, 0, next, 0, idx);
+            System.arraycopy(arr, idx + 1, next, idx, arr.length - idx - 1);
+            return next;
+        });
+        return removed[0];
+    }
+
+    /**
+     * Inserts or replaces newInfo at anchorPos.
+     * Returns true if geometry actually changed (needs chunk rebuild), false if identical visual already present.
+     */
+    private static boolean upsertStaticDisplay(BlockPos anchorPos, BakedEntityInfo newInfo) {
+        boolean[] changed = new boolean[]{true};
+        STATIC_DISPLAYS.compute(anchorPos, (k, arr) -> {
+            if (arr == null || arr.length == 0) {
+                return new BakedEntityInfo[]{newInfo};
+            }
+            for (int i = 0; i < arr.length; i++) {
+                if (arr[i].entityId == newInfo.entityId) {
+                    if (arr[i].hasSameVisual(newInfo)) {
+                        changed[0] = false;
+                        return arr;
+                    }
+                    BakedEntityInfo[] copy = Arrays.copyOf(arr, arr.length);
+                    copy[i] = newInfo;
+                    return copy;
+                }
+            }
+            BakedEntityInfo[] grown = Arrays.copyOf(arr, arr.length + 1);
+            grown[arr.length] = newInfo;
+            return grown;
+        });
+        return changed[0];
+    }
 
     public static Box getCachedBox(DisplayEntity.ItemDisplayEntity display) {
         int id = display.getId();
         BoxCacheEntry entry = BOX_CACHE.computeIfAbsent(id, k -> new BoxCacheEntry());
-        
-        boolean posChanged = entry.x != display.getX() || entry.y != display.getY() || entry.z != display.getZ() ||
-                             entry.yaw != display.getYaw() || entry.pitch != display.getPitch();
-        
+
+        boolean posChanged = entry.x != display.getX() || entry.y != display.getY() || entry.z != display.getZ()
+                || entry.yaw != display.getYaw() || entry.pitch != display.getPitch();
+
         boolean stateChanged = entry.renderState != display.getRenderState() || entry.data != display.getData();
-        
+
         if (stateChanged || posChanged || entry.cachedBox == null) {
             entry.cachedBox = HitboxUtils.calculateDisplayBox(display);
             entry.x = display.getX();
@@ -228,75 +850,8 @@ public class ItemDisplayBakingManager {
             entry.renderState = display.getRenderState();
             entry.data = display.getData();
         }
-        
+
         return entry.cachedBox;
-    }
-
-    public static boolean isBakeable(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (display.getEntityWorld() == null) {
-            return false;
-        }
-        BlockPos pos = display.getBlockPos();
-        if (!display.getEntityWorld().getBlockState(pos).isOf(net.minecraft.block.Blocks.BARRIER)) {
-            return false;
-        }
-        var rs = display.getRenderState();
-        if (rs != null && rs.billboardConstraints() != DisplayEntity.BillboardMode.FIXED) {
-            return false;
-        }
-        var d = display.getData();
-        if (d == null || d.itemStack().isEmpty()) {
-            return false;
-        }
-
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getItemModelManager() == null) {
-            return false;
-        }
-        if (d.itemStack().getItem() instanceof BlockItem blockItem && !d.itemStack().isOf(net.minecraft.item.Items.BARRIER)) {
-            BlockRenderLayer blockLayer = BlockRenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
-            if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
-                return false;
-            }
-        }
-        ItemRenderState itemRenderState = new ItemRenderState();
-        try {
-            client.getItemModelManager().updateForNonLivingEntity(itemRenderState, d.itemStack(), d.itemTransform(), display);
-        } catch (Exception e) {
-            return false;
-        }
-        if (itemRenderState.isEmpty()) {
-            return false;
-        }
-        if (itemRenderState instanceof IItemRenderStateAccessor itemAccessor) {
-            int layerCount = itemAccessor.skyblockm$getLayerCount();
-            ItemRenderState.LayerRenderState[] layers = itemAccessor.skyblockm$getLayers();
-            for (int l = 0; l < layerCount && l < layers.length; l++) {
-                if (layers[l] instanceof ILayerRenderStateAccessor layerAccessor) {
-                    if (layerAccessor.skyblockm$getSpecialModelType() != null) {
-                        return false;
-                    }
-                }
-                List<BakedQuad> layerQuads = layers[l].getQuads();
-                if (layerQuads != null) {
-                    for (BakedQuad quad : layerQuads) {
-                        if (SpriteTranslucencyCache.isTranslucent(quad.sprite())) {
-                            return false;
-                        }
-                    }
-                }
-            }
-        }
-
-        Box box = getCachedBox(display);
-        if (box == null) return false;
-        double maxSize = CONFIG.itemDisplayBaking.maxBakeSize;
-        return (box.maxX - box.minX) <= maxSize && 
-               (box.maxY - box.minY) <= maxSize && 
-               (box.maxZ - box.minZ) <= maxSize;
     }
 
     public static boolean shouldHideEntity(DisplayEntity.ItemDisplayEntity display) {
@@ -306,612 +861,280 @@ public class ItemDisplayBakingManager {
         if (!CONFIG.itemDisplayBaking.hideBakeableEntities) {
             return false;
         }
-        if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-            return true;
+        if (display instanceof IBakedDisplay baked) {
+            return baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake();
         }
         return false;
     }
 
     public static void invalidateCache(DisplayEntity.ItemDisplayEntity display) {
         if (display != null) {
-            BOX_CACHE.remove(display.getId());
+            int id = display.getId();
+            BOX_CACHE.remove(id);
+            ENTITY_STATES.remove(id);
         }
     }
 
     public static void updateEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (!isBakeable(display)) {
-            if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-                removeEntity(display);
-            }
+        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
+            return;
+        }
+        World world = getEntityWorldCompat(display);
+        if (world == null) {
             return;
         }
 
         int entityId = display.getId();
-        long now = System.currentTimeMillis();
-
-        BlockPos pos = display.getBlockPos();
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.computeIfAbsent(pos, k -> new CopyOnWriteArrayList<>());
-        for (BakedEntityInfo info : list) {
-            if (info.matches(display)) {
-                if (info.hasSameVisual(display)) {
-                    if (display instanceof IBakedDisplay baked) {
-                        baked.skyblockm$setBaked(true);
-                    }
-                    return;
-                } else {
-                    list.remove(info);
-                    break;
-                }
-            }
-        }
-
-        BakedEntityInfo newInfo = new BakedEntityInfo(display, pos);
-        list.add(newInfo);
-        ENTITY_ID_TO_POS.put(entityId, pos);
-        ENTITY_LAST_UPDATE.put(entityId, now);
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(true);
-        }
-        markSectionDirty(pos);
-    }
-
-    public static void markSectionDirty(BlockPos pos) {
-        int cx = pos.getX() >> 4;
-        int cy = pos.getY() >> 4;
-        int cz = pos.getZ() >> 4;
-        long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
-        
-        long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
-        long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
-        long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
-        long targetTime = Math.max(now + settleDelayMs, lastRebuild + cooldownMs);
-        
-        Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
-        if (existingTarget != null) {
-            targetTime = Math.max(targetTime, existingTarget);
-        }
-        
-        PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
-    }
-
-    public static void removeEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(false);
-        }
-        int id = display.getId();
-        invalidateCache(display);
-        ENTITY_LAST_UPDATE.remove(id);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(id);
-        if (pos == null) {
-            pos = display.getBlockPos();
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.matches(display))) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void removeEntityById(int entityId) {
-        BOX_CACHE.remove(entityId);
-        ENTITY_LAST_UPDATE.remove(entityId);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(entityId);
-        if (pos == null) {
-            return;
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.entityId == entityId)) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void onEntityRemoved(DisplayEntity.ItemDisplayEntity display) {
-        removeEntity(display);
-    }
-
-    public static void onEntityDataChanged(DisplayEntity.ItemDisplayEntity display) {
-        updateEntity(display);
-    }
-
-    public static void onBlockChanged(BlockPos pos, BlockState newState) {
-        if (!newState.isOf(net.minecraft.block.Blocks.BARRIER)) {
-            CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.remove(pos);
-            if (list != null) {
-                for (BakedEntityInfo info : list) {
-                    ENTITY_ID_TO_POS.remove(info.entityId);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void tickRebuilds() {
-        if (PENDING_SECTION_REBUILDS.isEmpty()) return;
-        long now = System.currentTimeMillis();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.worldRenderer == null) return;
-        
-        var iterator = PENDING_SECTION_REBUILDS.entrySet().iterator();
-        int processed = 0;
-        int maxPerFrame = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? Math.max(1, CONFIG.itemDisplayBaking.maxRebuildsPerFrame) : 8;
-        while (iterator.hasNext() && processed < maxPerFrame) {
-            var entry = iterator.next();
-            if (now >= entry.getValue()) {
-                long sectionLong = entry.getKey();
-                int cx = ChunkSectionPos.unpackX(sectionLong);
-                int cy = ChunkSectionPos.unpackY(sectionLong);
-                int cz = ChunkSectionPos.unpackZ(sectionLong);
-                
-                int bx = (cx << 4) + 8;
-                int by = (cy << 4) + 8;
-                int bz = (cz << 4) + 8;
-                client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
-                SECTION_LAST_REBUILD.put(sectionLong, now);
-                
-                iterator.remove();
-                processed++;
-            }
-        }
-    }
-
-    public static void clear() {
-        STATIC_DISPLAYS.clear();
-        ENTITY_ID_TO_POS.clear();
-        BOX_CACHE.clear();
-        PENDING_SECTION_REBUILDS.clear();
-        SECTION_LAST_REBUILD.clear();
-        ENTITY_LAST_UPDATE.clear();
-        ModelBoundsCache.clear();
-        SpriteTranslucencyCache.clear();
-    }
-
-
-    public static void onChunkReload() {
-        clear();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-                if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
-                    updateEntity(display);
-                }
-            }
-        }
-    }
-    public static void onResourceReload() {
-        clear();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-            }
-            if (client.worldRenderer != null) {
-                client.worldRenderer.reload();
-            }
-        }
-    }
-
-    public static List<BakedEntityInfo> getStaticDisplaysAt(BlockPos pos) {
-        return STATIC_DISPLAYS.get(pos);
-    }
-    
-    public static boolean isBaked(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            return baked.skyblockm$isBaked();
-        }
-        return false;
-    }
-}
-//?} elif =1.21.8 {
-/*
-import despairscent.skyblockm.tweaks.mixininner.IItemRenderStateAccessor;
-import despairscent.skyblockm.tweaks.mixininner.ILayerRenderStateAccessor;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.BlockRenderLayer;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.client.render.item.ItemRenderState;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.util.math.RotationAxis;
-import org.joml.Matrix4f;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
-
-public class ItemDisplayBakingManager {
-    public static class BakedQuadInfo {
-        public final BakedQuad quad;
-        public final Matrix4f matrix;
-        public final BlockRenderLayer renderLayer;
-        public final int tintColor;
-
-        public BakedQuadInfo(BakedQuad quad, Matrix4f matrix, BlockRenderLayer renderLayer, int tintColor) {
-            this.quad = quad;
-            this.matrix = matrix;
-            this.renderLayer = renderLayer;
-            this.tintColor = tintColor;
-        }
-    }
-
-    public static class BakedEntityInfo {
-        public final int entityId;
-        public final BlockPos pos;
-        public final ItemStack itemStack;
-        public final List<BakedQuadInfo> quads;
-        public final Matrix4f matrix;
-        public final Object itemTransform;
-        public final Object renderState;
-        public final Object data;
-        public final float yaw;
-        public final float pitch;
-        public final double x, y, z;
-        public final net.minecraft.util.math.AffineTransformation affineTransformation;
-
-        public BakedEntityInfo(DisplayEntity.ItemDisplayEntity display, BlockPos pos) {
-            this.entityId = display.getId();
-            this.pos = pos;
-            this.yaw = display.getYaw();
-            this.pitch = display.getPitch();
-            this.x = display.getX();
-            this.y = display.getY();
-            this.z = display.getZ();
-
-            var rs = display.getRenderState();
-            this.renderState = rs;
-            net.minecraft.util.math.AffineTransformation affine = null;
-            if (rs != null) {
-                try {
-                    affine = rs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            this.affineTransformation = affine;
-            this.data = display.getData();
-            
-            ItemStack stack = ItemStack.EMPTY;
-            Object transform = null;
-            List<BakedQuadInfo> bakedQuads = new ArrayList<>();
-            MatrixStack ms = new MatrixStack();
-            try {
-                var d = display.getData();
-                if (d != null && !d.itemStack().isEmpty()) {
-                    stack = d.itemStack().copy();
-                    transform = d.itemTransform();
-
-                    float rx = (float) (display.getX() - pos.getX());
-                    float ry = (float) (display.getY() - pos.getY());
-                    float rz = (float) (display.getZ() - pos.getZ());
-                    ms.translate(rx, ry, rz);
-                    
-                    org.joml.Quaternionf billboardRot = new org.joml.Quaternionf().rotationYXZ(
-                        (float) Math.toRadians(-display.getYaw()),
-                        (float) Math.toRadians(display.getPitch()),
-                        0.0f
-                    );
-                    ms.multiply(billboardRot);
-                    
-                    if (affine != null) {
-                        ms.multiplyPositionMatrix(affine.getMatrix());
-                    }
-                    
-                    ms.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.PI));
-                    Matrix4f baseMatrix = new Matrix4f(ms.peek().getPositionMatrix());
-
-                    MinecraftClient client = MinecraftClient.getInstance();
-                    if (client != null && client.getItemModelManager() != null) {
-                        ItemRenderState itemRenderState = new ItemRenderState();
-                        client.getItemModelManager().updateForNonLivingEntity(itemRenderState, stack, d.itemTransform(), display);
-
-                        if (itemRenderState instanceof IItemRenderStateAccessor itemAccessor) {
-                            int layerCount = itemAccessor.skyblockm$getLayerCount();
-                            ItemRenderState.LayerRenderState[] layers = itemAccessor.skyblockm$getLayers();
-                            for (int l = 0; l < layerCount && l < layers.length; l++) {
-                                ItemRenderState.LayerRenderState layer = layers[l];
-                                if (layer instanceof ILayerRenderStateAccessor layerAccessor) {
-                                    if (layerAccessor.skyblockm$getSpecialModelType() != null) {
-                                        continue;
-                                    }
-                                    net.minecraft.client.render.model.json.Transformation trans = layerAccessor.skyblockm$getTransform();
-                                    MatrixStack layerMs = new MatrixStack();
-                                    layerMs.multiplyPositionMatrix(baseMatrix);
-                                    if (trans != null) {
-                                        trans.apply(d.itemTransform().isLeftHand(), layerMs.peek());
-                                    }
-                                    Matrix4f layerMatrix = new Matrix4f(layerMs.peek().getPositionMatrix());
-
-                                    int[] tints = layerAccessor.skyblockm$getTints();
-                                    List<BakedQuad> layerQuads = layer.getQuads();
-                                    if (layerQuads != null) {
-                                        for (BakedQuad quad : layerQuads) {
-                                            BlockRenderLayer quadRenderLayer = BlockRenderLayer.CUTOUT_MIPPED;
-                                            if (isSpriteTranslucent(quad.sprite())) {
-                                                quadRenderLayer = BlockRenderLayer.TRANSLUCENT;
-                                            } else if (stack.getItem() instanceof BlockItem blockItem && !stack.isOf(net.minecraft.item.Items.BARRIER)) {
-                                                BlockRenderLayer blockLayer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
-                                                if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
-                                                    quadRenderLayer = BlockRenderLayer.TRANSLUCENT;
-                                                }
-                                            }
-
-                                            int tintColor = -1;
-                                            if (quad.hasTint() && quad.tintIndex() >= 0 && tints != null && quad.tintIndex() < tints.length) {
-                                                tintColor = tints[quad.tintIndex()];
-                                            }
-                                            bakedQuads.add(new BakedQuadInfo(quad, layerMatrix, quadRenderLayer, tintColor));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                // ignore
-            }
-            this.itemStack = stack;
-            this.itemTransform = transform;
-            this.quads = bakedQuads;
-            this.matrix = ms.peek().getPositionMatrix();
-        }
-
-        public static boolean isSpriteTranslucent(net.minecraft.client.texture.Sprite sprite) {
-            return SpriteTranslucencyCache.isTranslucent(sprite);
-        }
-
-        public boolean matches(DisplayEntity.ItemDisplayEntity display) {
-            return this.entityId == display.getId();
-        }
-
-        public boolean hasSameVisual(DisplayEntity.ItemDisplayEntity display) {
-            if (Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.yaw - display.getYaw())) > 0.01f ||
-                Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.pitch - display.getPitch())) > 0.01f) {
-                return false;
-            }
-            if (Math.abs(this.x - display.getX()) > 0.001 || Math.abs(this.y - display.getY()) > 0.001 || Math.abs(this.z - display.getZ()) > 0.001) {
-                return false;
-            }
-            var d = display.getData();
-            if (d == null) return false;
-            ItemStack otherStack = d.itemStack();
-            if (otherStack.isEmpty()) return false;
-            if (!ItemStack.areEqual(this.itemStack, otherStack) || !java.util.Objects.equals(this.itemTransform, d.itemTransform())) {
-                return false;
-            }
-            var currentRs = display.getRenderState();
-            net.minecraft.util.math.AffineTransformation currentAffine = null;
-            if (currentRs != null) {
-                try {
-                    currentAffine = currentRs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            if (!java.util.Objects.equals(this.affineTransformation, currentAffine)) {
-                return false;
-            }
-            return true;
-        }
-    }
-
-    private static class BoxCacheEntry {
-        Object renderState;
-        Object data;
-        double x, y, z;
-        float yaw, pitch;
-        Box cachedBox;
-    }
-
-    private static final ConcurrentHashMap<BlockPos, CopyOnWriteArrayList<BakedEntityInfo>> STATIC_DISPLAYS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, BlockPos> ENTITY_ID_TO_POS = new ConcurrentHashMap<>();
-    private static final java.util.Set<Integer> PENDING_CULLED_ENTITIES = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentHashMap<Integer, BoxCacheEntry> BOX_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Long> PENDING_SECTION_REBUILDS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Long> SECTION_LAST_REBUILD = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, Long> ENTITY_LAST_UPDATE = new ConcurrentHashMap<>();
-    private static long LAST_PLAYER_CHUNK_REBUILD = 0L;
-
-    public static Box getCachedBox(DisplayEntity.ItemDisplayEntity display) {
-        int id = display.getId();
-        BoxCacheEntry entry = BOX_CACHE.computeIfAbsent(id, k -> new BoxCacheEntry());
-        
-        boolean posChanged = entry.x != display.getX() || entry.y != display.getY() || entry.z != display.getZ() ||
-                             entry.yaw != display.getYaw() || entry.pitch != display.getPitch();
-        
-        boolean stateChanged = entry.renderState != display.getRenderState() || entry.data != display.getData();
-        
-        if (stateChanged || posChanged || entry.cachedBox == null) {
-            entry.cachedBox = HitboxUtils.calculateDisplayBox(display);
-            entry.x = display.getX();
-            entry.y = display.getY();
-            entry.z = display.getZ();
-            entry.yaw = display.getYaw();
-            entry.pitch = display.getPitch();
-            entry.renderState = display.getRenderState();
-            entry.data = display.getData();
-        }
-        
-        return entry.cachedBox;
-    }
-
-    public static boolean isBakeable(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (display.getWorld() == null) {
-            return false;
-        }
-        BlockPos pos = display.getBlockPos();
-        if (!display.getWorld().getBlockState(pos).isOf(net.minecraft.block.Blocks.BARRIER)) {
-            return false;
-        }
+        BlockPos entityPos = display.getBlockPos();
+        double x = display.getX();
+        double y = display.getY();
+        double z = display.getZ();
+        float yaw = display.getYaw();
+        float pitch = display.getPitch();
         var rs = display.getRenderState();
-        if (rs != null && rs.billboardConstraints() != DisplayEntity.BillboardMode.FIXED) {
-            return false;
-        }
         var d = display.getData();
-        if (d == null || d.itemStack().isEmpty()) {
-            return false;
-        }
+        long gen = WORKER.getGeneration();
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getItemModelManager() == null) {
-            return false;
-        }
-        if (d.itemStack().getItem() instanceof BlockItem blockItem && !d.itemStack().isOf(net.minecraft.item.Items.BARRIER)) {
-            BlockRenderLayer blockLayer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
-            if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
-                return false;
+        // Fast O(1) fingerprint check: skips unchanged baked, pending, AND non-bakeable entities in ~50 ns
+        EntityState state = ENTITY_STATES.get(entityId);
+        if (state != null && state.matches(entityPos, x, y, z, yaw, pitch, rs, d, gen)) {
+            byte status = state.status;
+            if (status == STATE_NOT_BAKEABLE) {
+                return;
             }
-        }
-        ItemRenderState itemRenderState = new ItemRenderState();
-        try {
-            client.getItemModelManager().updateForNonLivingEntity(itemRenderState, d.itemStack(), d.itemTransform(), display);
-        } catch (Exception e) {
-            return false;
-        }
-        if (itemRenderState.isEmpty()) {
-            return false;
-        }
-        if (itemRenderState instanceof IItemRenderStateAccessor itemAccessor) {
-            int layerCount = itemAccessor.skyblockm$getLayerCount();
-            ItemRenderState.LayerRenderState[] layers = itemAccessor.skyblockm$getLayers();
-            for (int l = 0; l < layerCount && l < layers.length; l++) {
-                if (layers[l] instanceof ILayerRenderStateAccessor layerAccessor) {
-                    if (layerAccessor.skyblockm$getSpecialModelType() != null) {
-                        return false;
-                    }
+            if (status == STATE_PENDING) {
+                if (display instanceof IBakedDisplay baked) {
+                    baked.skyblockm$setPendingBake(true);
                 }
-                List<BakedQuad> layerQuads = layers[l].getQuads();
-                if (layerQuads != null) {
-                    for (BakedQuad quad : layerQuads) {
-                        if (SpriteTranslucencyCache.isTranslucent(quad.sprite())) {
-                            return false;
-                        }
-                    }
+                setRenderHidden(world, display, true);
+                return;
+            }
+            if (status == STATE_BAKED) {
+                if (display instanceof IBakedDisplay baked) {
+                    baked.skyblockm$setBaked(true);
+                    baked.skyblockm$setPendingBake(false);
                 }
+                setRenderHidden(world, display, true);
+                PENDING_TICK_SUPPRESS.offer(entityId);
+                if (PENDING_CULLED_ENTITIES.contains(entityId)) {
+                    boolean isClassic = CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
+                    if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
+                            && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
+                        return;
+                    }
+                    PENDING_CULLED_ENTITIES.remove(entityId);
+                    markSectionDirty(state.anchorPos != null ? state.anchorPos : entityPos);
+                }
+                return;
             }
         }
 
-        Box box = getCachedBox(display);
-        if (box == null) return false;
-        double sizeX = box.maxX - box.minX;
-        double sizeY = box.maxY - box.minY;
-        double sizeZ = box.maxZ - box.minZ;
-        double maxSize = CONFIG.itemDisplayBaking.maxBakeSize;
-        if (sizeX > maxSize || sizeY > maxSize || sizeZ > maxSize) {
-            return false;
-        }
-        if (sizeX > 1.05 || sizeY > 1.05 || sizeZ > 1.05) {
-            if (itemRenderState instanceof IItemRenderStateAccessor itemAccessor) {
-                int layerCount = itemAccessor.skyblockm$getLayerCount();
-                ItemRenderState.LayerRenderState[] layers = itemAccessor.skyblockm$getLayers();
-                for (int l = 0; l < layerCount && l < layers.length; l++) {
-                    List<BakedQuad> layerQuads = layers[l].getQuads();
-                    if (layerQuads != null) {
-                        for (BakedQuad quad : layerQuads) {
-                            if (quad.sprite() != null && quad.sprite().getContents() != null) {
-                                String path = quad.sprite().getContents().getId().getPath().toLowerCase();
-                                if (path.contains("completed") || path.contains("overlay")) {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
+        // Fast O(1) main-thread pre-filter with diagnostic reason
+        byte preReject = REASON_NONE;
+        BlockPos anchorPos = null;
+        if (rs != null && rs.billboardConstraints() != DisplayEntity.BillboardMode.FIXED) {
+            preReject = REASON_BILLBOARD;
+        } else if (d == null || d.itemStack().isEmpty()) {
+            preReject = REASON_EMPTY_ITEM;
+        } else if (!CONFIG.itemDisplayBaking.bakeTranslucent && isTranslucentBlockItem(d.itemStack())) {
+            preReject = REASON_TRANSLUCENT_DISABLED;
+        } else {
+            anchorPos = findBarrierAnchor(world, entityPos);
+            if (anchorPos == null) {
+                preReject = REASON_NO_BARRIER;
             }
         }
-        return true;
-    }
 
-    public static boolean shouldHideEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (!CONFIG.itemDisplayBaking.hideBakeableEntities) {
-            return false;
-        }
-        if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-            return true;
-        }
-        return false;
-    }
+        if (preReject != REASON_NONE) {
+            WORKER.cancel(entityId);
+            EntityState newState = (state != null) ? state : new EntityState();
+            newState.update(STATE_NOT_BAKEABLE, preReject, gen, entityPos.toImmutable(), null, x, y, z, yaw, pitch, rs, d);
+            ENTITY_STATES.put(entityId, newState);
 
-    public static void invalidateCache(DisplayEntity.ItemDisplayEntity display) {
-        if (display != null) {
-            BOX_CACHE.remove(display.getId());
-        }
-    }
-
-    public static void updateEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (!isBakeable(display)) {
-            if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-                removeEntity(display);
+            if (display instanceof IBakedDisplay baked) {
+                baked.skyblockm$setPendingBake(false);
+                if (baked.skyblockm$isBaked()) {
+                    removeBakedGeometryOnly(entityId, entityPos, display, world);
+                } else {
+                    setRenderHidden(world, display, false);
+                }
             }
             return;
         }
 
-        BlockPos pos = display.getBlockPos();
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.computeIfAbsent(pos, k -> new CopyOnWriteArrayList<>());
-        for (BakedEntityInfo info : list) {
-            if (info.matches(display)) {
-                if (info.hasSameVisual(display)) {
-                    if (display instanceof IBakedDisplay baked) {
-                        baked.skyblockm$setBaked(true);
-                    }
-                    if (PENDING_CULLED_ENTITIES.contains(display.getId())) {
-                        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null || CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-                        if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                                && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-                            return;
-                        }
-                        PENDING_CULLED_ENTITIES.remove(display.getId());
-                        markSectionDirty(pos);
-                    }
-                    return;
+        AffineTransformation affine = null;
+        if (rs != null) {
+            try {
+                affine = rs.transformation().interpolate(1.0f);
+            } catch (Exception ignored) {}
+        }
+
+        BlockPos immutableEntityPos = entityPos.toImmutable();
+        BlockPos immutableAnchorPos = anchorPos.toImmutable();
+        EntityState newState = (state != null) ? state : new EntityState();
+        newState.update(STATE_PENDING, REASON_NONE, gen, immutableEntityPos, immutableAnchorPos, x, y, z, yaw, pitch, rs, d);
+        ENTITY_STATES.put(entityId, newState);
+
+        // Immediately hide entity while queued for baking to prevent massive FPS drops on large islands
+        if (display instanceof IBakedDisplay baked) {
+            baked.skyblockm$setPendingBake(true);
+        }
+        setRenderHidden(world, display, true);
+
+        EntityBakeSnapshot snapshot = new EntityBakeSnapshot(
+                gen,
+                entityId,
+                immutableEntityPos,
+                immutableAnchorPos,
+                x, y, z,
+                yaw, pitch,
+                d.itemStack().copy(),
+                d.itemTransform(),
+                affine,
+                rs,
+                d,
+                CONFIG.itemDisplayBaking.maxBakeSize,
+                CONFIG.itemDisplayBaking.bakeTranslucent
+        );
+
+        if (CONFIG.itemDisplayBaking.asyncBaking) {
+            WORKER.enqueue(entityId, snapshot);
+        } else {
+            BakeResult result = bakeSnapshot(snapshot);
+            if (result != null) {
+                commitBakeResult(MinecraftClient.getInstance(), result, display, false);
+            }
+        }
+    }
+
+    private static void commitBakeResult(MinecraftClient client, BakeResult result, DisplayEntity.ItemDisplayEntity knownDisplay, boolean safeToMutateEntityList) {
+        if (result == null || result.generation != WORKER.getGeneration()) {
+            return;
+        }
+
+        EntityState state = ENTITY_STATES.get(result.entityId);
+        if (state == null
+                || state.generation != result.generation
+                || !Objects.equals(state.entityPos, result.entityPos)
+                || state.renderState != result.sourceRenderState
+                || state.data != result.sourceData) {
+            return;
+        }
+
+        DisplayEntity.ItemDisplayEntity display = knownDisplay;
+        World world = null;
+        if (display == null) {
+            if (client == null || client.world == null) {
+                return;
+            }
+            world = client.world;
+            Entity e = client.world.getEntityById(result.entityId);
+            if (e instanceof DisplayEntity.ItemDisplayEntity itemDisplay && !itemDisplay.isRemoved()) {
+                display = itemDisplay;
+            } else {
+                ENTITY_STATES.remove(result.entityId);
+                return;
+            }
+        } else {
+            if (display.isRemoved()) {
+                ENTITY_STATES.remove(result.entityId);
+                return;
+            }
+            world = getEntityWorldCompat(display);
+        }
+
+        if (result.worldBox != null) {
+            BoxCacheEntry boxEntry = BOX_CACHE.computeIfAbsent(result.entityId, k -> new BoxCacheEntry());
+            boxEntry.cachedBox = result.worldBox;
+            boxEntry.x = result.x;
+            boxEntry.y = result.y;
+            boxEntry.z = result.z;
+            boxEntry.yaw = result.yaw;
+            boxEntry.pitch = result.pitch;
+            boxEntry.renderState = result.sourceRenderState;
+            boxEntry.data = result.sourceData;
+        }
+
+        if (!result.bakeable || result.bakedInfo == null) {
+            state.status = STATE_NOT_BAKEABLE;
+            state.rejectReason = result.rejectReason;
+            if (display instanceof IBakedDisplay baked) {
+                baked.skyblockm$setPendingBake(false);
+                if (baked.skyblockm$isBaked()) {
+                    removeBakedGeometryOnly(result.entityId, result.anchorPos, display, world);
                 } else {
-                    list.remove(info);
-                    break;
+                    setRenderHidden(world, display, false);
                 }
+            }
+            return;
+        }
+
+        BakedEntityInfo newInfo = result.bakedInfo;
+        BlockPos oldAnchor = ENTITY_ID_TO_POS.get(result.entityId);
+        if (oldAnchor != null && !oldAnchor.equals(result.anchorPos)) {
+            if (removeFromStaticDisplays(oldAnchor, result.entityId)) {
+                markSectionDirty(oldAnchor);
             }
         }
 
-        BakedEntityInfo newInfo = new BakedEntityInfo(display, pos);
-        list.add(newInfo);
-        ENTITY_ID_TO_POS.put(display.getId(), pos);
-        ENTITY_LAST_UPDATE.put(display.getId(), System.currentTimeMillis());
+        boolean geometryChanged = upsertStaticDisplay(result.anchorPos, newInfo);
+        ENTITY_ID_TO_POS.put(result.entityId, result.anchorPos);
+        state.status = STATE_BAKED;
+        state.rejectReason = REASON_NONE;
+
         if (display instanceof IBakedDisplay baked) {
             baked.skyblockm$setBaked(true);
+            baked.skyblockm$setPendingBake(false);
         }
-        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null || CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
+        setRenderHidden(world, display, true);
+        if (safeToMutateEntityList) {
+            setTickSuppressedNow(world, display, true);
+        } else {
+            PENDING_TICK_SUPPRESS.offer(result.entityId);
+        }
+
+        if (!geometryChanged) {
+            if (PENDING_CULLED_ENTITIES.contains(result.entityId)) {
+                boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null
+                        || CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
+                if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
+                        && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
+                    return;
+                }
+                PENDING_CULLED_ENTITIES.remove(result.entityId);
+                markSectionDirty(result.anchorPos);
+            }
+            return;
+        }
+
+        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null
+                || CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
         if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
                 && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-            PENDING_CULLED_ENTITIES.add(display.getId());
+            PENDING_CULLED_ENTITIES.add(result.entityId);
             return;
         }
-        PENDING_CULLED_ENTITIES.remove(display.getId());
-        markSectionDirty(pos);
+        PENDING_CULLED_ENTITIES.remove(result.entityId);
+        markSectionDirty(result.anchorPos);
+    }
+
+    private static void removeBakedGeometryOnly(int entityId, BlockPos fallbackPos, DisplayEntity.ItemDisplayEntity display, World world) {
+        if (display instanceof IBakedDisplay baked) {
+            baked.skyblockm$setBaked(false);
+            baked.skyblockm$setPendingBake(false);
+        }
+        if (display != null && world != null) {
+            setRenderHidden(world, display, false);
+            PENDING_TICK_SUPPRESS.offer(entityId); // will restore tick when drained outside entityList.forEach
+        }
+        PENDING_CULLED_ENTITIES.remove(entityId);
+        BlockPos pos = ENTITY_ID_TO_POS.remove(entityId);
+        if (pos == null) {
+            pos = fallbackPos;
+        }
+        if (pos != null && removeFromStaticDisplays(pos, entityId)) {
+            markSectionDirty(pos);
+        }
     }
 
     public static void markSectionDirty(BlockPos pos) {
@@ -921,66 +1144,46 @@ public class ItemDisplayBakingManager {
         int cz = pos.getZ() >> 4;
         long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
 
-        boolean isClassic = CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
+        boolean isClassic = CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
         if (isClassic) {
             PENDING_SECTION_REBUILDS.put(sectionLong, System.currentTimeMillis());
             return;
         }
-        
+
         long now = System.currentTimeMillis();
         long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
         long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
-        
+
         long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
         long targetTime = Math.max(now + settleDelayMs, lastRebuild + cooldownMs);
-        
+
         Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
         if (existingTarget != null) {
             targetTime = Math.max(targetTime, existingTarget);
         }
-        
+
         PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
     }
 
     public static void removeEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(false);
-        }
         int id = display.getId();
-        PENDING_CULLED_ENTITIES.remove(id);
-        invalidateCache(display);
-        ENTITY_LAST_UPDATE.remove(id);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(id);
-        if (pos == null) {
-            pos = display.getBlockPos();
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.matches(display))) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
+        WORKER.cancel(id);
+        ENTITY_STATES.remove(id);
+        BOX_CACHE.remove(id);
+        removeBakedGeometryOnly(id, display.getBlockPos(), display, getEntityWorldCompat(display));
     }
 
     public static void removeEntityById(int entityId) {
+        WORKER.cancel(entityId);
+        ENTITY_STATES.remove(entityId);
         PENDING_CULLED_ENTITIES.remove(entityId);
         BOX_CACHE.remove(entityId);
-        ENTITY_LAST_UPDATE.remove(entityId);
         BlockPos pos = ENTITY_ID_TO_POS.remove(entityId);
         if (pos == null) {
             return;
         }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.entityId == entityId)) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
+        if (removeFromStaticDisplays(pos, entityId)) {
+            markSectionDirty(pos);
         }
     }
 
@@ -989,1255 +1192,50 @@ public class ItemDisplayBakingManager {
     }
 
     public static void onEntityDataChanged(DisplayEntity.ItemDisplayEntity display) {
-        updateEntity(display);
+        if (display != null) {
+            ENTITY_STATES.remove(display.getId());
+            updateEntity(display);
+        }
     }
 
     public static void onBlockChanged(BlockPos pos, BlockState newState) {
-        if (!newState.isOf(net.minecraft.block.Blocks.BARRIER)) {
-            CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.remove(pos);
-            if (list != null) {
-                MinecraftClient client = MinecraftClient.getInstance();
-                for (BakedEntityInfo info : list) {
-                    ENTITY_ID_TO_POS.remove(info.entityId);
-                    PENDING_CULLED_ENTITIES.remove(info.entityId);
-                    if (client != null && client.world != null) {
-                        net.minecraft.entity.Entity e = client.world.getEntityById(info.entityId);
-                        if (e instanceof IBakedDisplay baked) {
-                            baked.skyblockm$setBaked(false);
-                        }
-                    }
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void fullRebuildSection(int cx, int cy, int cz) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null || client.worldRenderer == null) return;
-
-        STATIC_DISPLAYS.keySet().removeIf(pos -> (pos.getX() >> 4) == cx && (pos.getY() >> 4) == cy && (pos.getZ() >> 4) == cz);
-
-        Box sectionBox = new Box(cx << 4, cy << 4, cz << 4, (cx + 1) << 4, (cy + 1) << 4, (cz + 1) << 4);
-        List<DisplayEntity.ItemDisplayEntity> entities = client.world.getEntitiesByClass(
-                DisplayEntity.ItemDisplayEntity.class, sectionBox, e -> true
-        );
-
-        for (DisplayEntity.ItemDisplayEntity display : entities) {
-            PENDING_CULLED_ENTITIES.remove(display.getId());
-            if (display instanceof IBakedDisplay baked) {
-                baked.skyblockm$setBaked(false);
-            }
-        }
-
-        for (DisplayEntity.ItemDisplayEntity display : entities) {
-            updateEntity(display);
-        }
-
-        long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
-        int bx = (cx << 4) + 8;
-        int by = (cy << 4) + 8;
-        int bz = (cz << 4) + 8;
-        client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
-        SECTION_LAST_REBUILD.put(sectionLong, System.currentTimeMillis());
-        PENDING_SECTION_REBUILDS.remove(sectionLong);
-    }
-
-    public static void tickRebuilds() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.worldRenderer == null) return;
-
-        long now = System.currentTimeMillis();
-
-        if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
-                && CONFIG.itemDisplayBaking.playerChunkRebuildInterval > 0 && client.player != null && client.world != null) {
-            long intervalMs = (long) (CONFIG.itemDisplayBaking.playerChunkRebuildInterval * 1000.0);
-            if (now - LAST_PLAYER_CHUNK_REBUILD >= intervalMs) {
-                LAST_PLAYER_CHUNK_REBUILD = now;
-                int px = ((int) Math.floor(client.player.getX())) >> 4;
-                int py = ((int) Math.floor(client.player.getY())) >> 4;
-                int pz = ((int) Math.floor(client.player.getZ())) >> 4;
-                int minY = client.world.getBottomY() >> 4;
-                int maxY = (client.world.getBottomY() + client.world.getHeight()) >> 4;
-                for (int dy = -1; dy <= 1; dy++) {
-                    int cy = py + dy;
-                    if (cy >= minY && cy <= maxY) {
-                        fullRebuildSection(px, cy, pz);
-                    }
-                }
-            }
-        }
-
-        if (!PENDING_CULLED_ENTITIES.isEmpty() && client.world != null) {
-            var culledIterator = PENDING_CULLED_ENTITIES.iterator();
-            while (culledIterator.hasNext()) {
-                int id = culledIterator.next();
-                net.minecraft.entity.Entity entity = client.world.getEntityById(id);
-                if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
-                    if (display.isRemoved()) {
-                        culledIterator.remove();
-                    } else if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.entityCullingIntegration
-                            || !EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-                        culledIterator.remove();
-                        BlockPos pos = ENTITY_ID_TO_POS.get(id);
-                        if (pos == null) pos = display.getBlockPos();
-                        markSectionDirty(pos);
-                    }
-                } else {
-                    culledIterator.remove();
-                }
-            }
-        }
-
-        if (PENDING_SECTION_REBUILDS.isEmpty()) return;
-
-        java.util.List<Long> readySections = new java.util.ArrayList<>();
-        for (var entry : PENDING_SECTION_REBUILDS.entrySet()) {
-            if (now >= entry.getValue()) {
-                readySections.add(entry.getKey());
-            }
-        }
-        if (readySections.isEmpty()) return;
-
-        if (client.player != null && readySections.size() > 1) {
-            int px = ((int) Math.floor(client.player.getX())) >> 4;
-            int py = ((int) Math.floor(client.player.getY())) >> 4;
-            int pz = ((int) Math.floor(client.player.getZ())) >> 4;
-
-            readySections.sort((s1, s2) -> {
-                int x1 = ChunkSectionPos.unpackX(s1) - px;
-                int y1 = ChunkSectionPos.unpackY(s1) - py;
-                int z1 = ChunkSectionPos.unpackZ(s1) - pz;
-                long dist1 = (long) x1 * x1 + (long) y1 * y1 + (long) z1 * z1;
-
-                int x2 = ChunkSectionPos.unpackX(s2) - px;
-                int y2 = ChunkSectionPos.unpackY(s2) - py;
-                int z2 = ChunkSectionPos.unpackZ(s2) - pz;
-                long dist2 = (long) x2 * x2 + (long) y2 * y2 + (long) z2 * z2;
-
-                return Long.compare(dist1, dist2);
-            });
-        }
-
-        int processed = 0;
-        int maxPerFrame = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? Math.max(1, CONFIG.itemDisplayBaking.maxRebuildsPerFrame) : 8;
-        for (long sectionLong : readySections) {
-            if (processed >= maxPerFrame) break;
-
-            int cx = ChunkSectionPos.unpackX(sectionLong);
-            int cy = ChunkSectionPos.unpackY(sectionLong);
-            int cz = ChunkSectionPos.unpackZ(sectionLong);
-
-            int bx = (cx << 4) + 8;
-            int by = (cy << 4) + 8;
-            int bz = (cz << 4) + 8;
-            client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
-            SECTION_LAST_REBUILD.put(sectionLong, now);
-            PENDING_SECTION_REBUILDS.remove(sectionLong);
-
-            if (!PENDING_CULLED_ENTITIES.isEmpty()) {
-                PENDING_CULLED_ENTITIES.removeIf(id -> {
-                    BlockPos p = ENTITY_ID_TO_POS.get(id);
-                    if (p != null) {
-                        return (p.getX() >> 4) == cx && (p.getY() >> 4) == cy && (p.getZ() >> 4) == cz;
-                    }
-                    return false;
-                });
-            }
-
-            processed++;
-        }
-    }
-
-    public static void clear() {
-        STATIC_DISPLAYS.clear();
-        ENTITY_ID_TO_POS.clear();
-        PENDING_CULLED_ENTITIES.clear();
-        BOX_CACHE.clear();
-        PENDING_SECTION_REBUILDS.clear();
-        SECTION_LAST_REBUILD.clear();
-        ENTITY_LAST_UPDATE.clear();
-        LAST_PLAYER_CHUNK_REBUILD = 0L;
-        ModelBoundsCache.clear();
-        SpriteTranslucencyCache.clear();
-    }
-
-    public static void onChunkReload() {
-        clear();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-                if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
-                    updateEntity(display);
-                }
-            }
-        }
-    }
-
-    public static void onResourceReload() {
-        clear();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-            }
-            if (client.worldRenderer != null) {
-                client.worldRenderer.reload();
-            }
-        }
-    }
-
-    public static List<BakedEntityInfo> getStaticDisplaysAt(BlockPos pos) {
-        return STATIC_DISPLAYS.get(pos);
-    }
-    
-    public static boolean isBaked(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            return baked.skyblockm$isBaked();
-        }
-        return false;
-    }
-}
-*///?} elif >=1.21 {
-/*import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
-import org.joml.Matrix4f;
-
-import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
-
-public class ItemDisplayBakingManager {
-    public static class BakedEntityInfo {
-        public final int entityId;
-        public final BlockPos pos;
-        public final ItemStack itemStack;
-        public final BakedModel itemModel;
-        public final Matrix4f matrix;
-        public final Object itemTransform;
-        public final Object renderState;
-        public final Object data;
-        public final float yaw;
-        public final float pitch;
-        public final double x, y, z;
-        public final net.minecraft.util.math.AffineTransformation affineTransformation;
-
-        public BakedEntityInfo(DisplayEntity.ItemDisplayEntity display, BlockPos pos) {
-            this.entityId = display.getId();
-            this.pos = pos;
-            this.yaw = display.getYaw();
-            this.pitch = display.getPitch();
-            this.x = display.getX();
-            this.y = display.getY();
-            this.z = display.getZ();
-
-            var rs = display.getRenderState();
-            this.renderState = rs;
-            net.minecraft.util.math.AffineTransformation affine = null;
-            if (rs != null) {
-                try {
-                    affine = rs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            this.affineTransformation = affine;
-            this.data = display.getData();
-            
-            ItemStack stack = ItemStack.EMPTY;
-            BakedModel model = null;
-            Object transform = null;
-            try {
-                var d = display.getData();
-                if (d != null && !d.itemStack().isEmpty()) {
-                    stack = d.itemStack().copy();
-                    transform = d.itemTransform();
-                    model = MinecraftClient.getInstance().getItemRenderer().getModel(stack, null, null, 0);
-                }
-            } catch (Exception e) {
-                // ignore
-            }
-            this.itemStack = stack;
-            this.itemModel = model;
-            this.itemTransform = transform;
-
-            net.minecraft.client.util.math.MatrixStack ms = new net.minecraft.client.util.math.MatrixStack();
-            try {
-                float rx = (float) (display.getX() - pos.getX());
-                float ry = (float) (display.getY() - pos.getY());
-                float rz = (float) (display.getZ() - pos.getZ());
-                ms.translate(rx, ry, rz);
-                
-                org.joml.Quaternionf billboardRot = new org.joml.Quaternionf().rotationYXZ(
-                    (float) Math.toRadians(-display.getYaw()),
-                    (float) Math.toRadians(display.getPitch()),
-                    0.0f
+        if (newState.isOf(Blocks.BARRIER)) {
+            // Wake up any displays at pos OR in hollow cavities above/adjacent to this barrier (up to y+2)
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client != null && client.world != null) {
+                Box wakeBox = new Box(
+                        pos.getX() - 1, pos.getY() - 1, pos.getZ() - 1,
+                        pos.getX() + 2, pos.getY() + 3, pos.getZ() + 2
                 );
-                ms.multiply(billboardRot);
-                
-                if (affine != null) {
-                    ms.multiplyPositionMatrix(affine.getMatrix());
-                }
-                
-                ms.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.PI));
-                
-                var d = display.getData();
-                if (d != null && model != null) {
-                    model.getTransformation().getTransformation(d.itemTransform()).apply(false, ms);
-                }
-                
-                ms.translate(-0.5f, -0.5f, -0.5f);
-            } catch (Exception e) {
-                // ignore
-            }
-            this.matrix = ms.peek().getPositionMatrix();
-        }
-
-        public boolean matches(DisplayEntity.ItemDisplayEntity display) {
-            return this.entityId == display.getId();
-        }
-
-        public boolean hasSameVisual(DisplayEntity.ItemDisplayEntity display) {
-            if (Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.yaw - display.getYaw())) > 0.01f ||
-                Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.pitch - display.getPitch())) > 0.01f) {
-                return false;
-            }
-            if (Math.abs(this.x - display.getX()) > 0.001 || Math.abs(this.y - display.getY()) > 0.001 || Math.abs(this.z - display.getZ()) > 0.001) {
-                return false;
-            }
-            var d = display.getData();
-            if (d == null) return false;
-            ItemStack otherStack = d.itemStack();
-            if (otherStack.isEmpty()) return false;
-            if (!ItemStack.areEqual(this.itemStack, otherStack) || !java.util.Objects.equals(this.itemTransform, d.itemTransform())) {
-                return false;
-            }
-            var currentRs = display.getRenderState();
-            net.minecraft.util.math.AffineTransformation currentAffine = null;
-            if (currentRs != null) {
-                try {
-                    currentAffine = currentRs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            if (!java.util.Objects.equals(this.affineTransformation, currentAffine)) {
-                return false;
-            }
-            return true;
-        }
-    }
-
-    private static class BoxCacheEntry {
-        Object renderState;
-        Object data;
-        double x, y, z;
-        float yaw, pitch;
-        Box cachedBox;
-    }
-
-    private static final ConcurrentHashMap<BlockPos, CopyOnWriteArrayList<BakedEntityInfo>> STATIC_DISPLAYS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, BlockPos> ENTITY_ID_TO_POS = new ConcurrentHashMap<>();
-    private static final java.util.Set<Integer> PENDING_CULLED_ENTITIES = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentHashMap<Integer, BoxCacheEntry> BOX_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Long> PENDING_SECTION_REBUILDS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Long> SECTION_LAST_REBUILD = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, Long> ENTITY_LAST_UPDATE = new ConcurrentHashMap<>();
-    private static long LAST_PLAYER_CHUNK_REBUILD = 0L;
-
-    public static Box getCachedBox(DisplayEntity.ItemDisplayEntity display) {
-        int id = display.getId();
-        BoxCacheEntry entry = BOX_CACHE.computeIfAbsent(id, k -> new BoxCacheEntry());
-        
-        boolean posChanged = entry.x != display.getX() || entry.y != display.getY() || entry.z != display.getZ() ||
-                             entry.yaw != display.getYaw() || entry.pitch != display.getPitch();
-        
-        boolean stateChanged = entry.renderState != display.getRenderState() || entry.data != display.getData();
-        
-        if (stateChanged || posChanged || entry.cachedBox == null) {
-            entry.cachedBox = HitboxUtils.calculateDisplayBox(display);
-            entry.x = display.getX();
-            entry.y = display.getY();
-            entry.z = display.getZ();
-            entry.yaw = display.getYaw();
-            entry.pitch = display.getPitch();
-            entry.renderState = display.getRenderState();
-            entry.data = display.getData();
-        }
-        
-        return entry.cachedBox;
-    }
-
-    public static boolean isBakeable(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (display.getWorld() == null) {
-            return false;
-        }
-        BlockPos pos = display.getBlockPos();
-        if (!display.getWorld().getBlockState(pos).isOf(net.minecraft.block.Blocks.BARRIER)) {
-            return false;
-        }
-        var rs = display.getRenderState();
-        if (rs != null && rs.billboardConstraints() != DisplayEntity.BillboardMode.FIXED) {
-            return false;
-        }
-        var d = display.getData();
-        if (d == null || d.itemStack().isEmpty()) {
-            return false;
-        }
-        if (d.itemStack().getItem() instanceof BlockItem blockItem && !d.itemStack().isOf(net.minecraft.item.Items.BARRIER)) {
-            if (RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState()) == RenderLayer.getTranslucent()) {
-                return false;
-            }
-        }
-        BakedModel model = MinecraftClient.getInstance().getItemRenderer().getModel(d.itemStack(), null, null, 0);
-        if (model == null || model.isBuiltin()) {
-            return false;
-        }
-
-        try {
-            net.minecraft.util.math.random.Random random = net.minecraft.util.math.random.Random.create(42L);
-            Direction[] dirs = new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
-            for (Direction dir : dirs) {
-                List<BakedQuad> quads = model.getQuads(null, dir, random);
-                if (quads != null) {
-                    for (BakedQuad quad : quads) {
-                        if (SpriteTranslucencyCache.isTranslucent(quad.getSprite())) {
-                            return false;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-
-        Box box = getCachedBox(display);
-        if (box == null) return false;
-        double sizeX = box.maxX - box.minX;
-        double sizeY = box.maxY - box.minY;
-        double sizeZ = box.maxZ - box.minZ;
-        double maxSize = CONFIG.itemDisplayBaking.maxBakeSize;
-        if (sizeX > maxSize || sizeY > maxSize || sizeZ > maxSize) {
-            return false;
-        }
-        if (sizeX > 1.05 || sizeY > 1.05 || sizeZ > 1.05) {
-            try {
-                net.minecraft.util.math.random.Random random = net.minecraft.util.math.random.Random.create(42L);
-                Direction[] dirs = new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
-                for (Direction dir : dirs) {
-                    List<BakedQuad> quads = model.getQuads(null, dir, random);
-                    if (quads != null) {
-                        for (BakedQuad quad : quads) {
-                            if (quad.getSprite() != null && quad.getSprite().getContents() != null) {
-                                String path = quad.getSprite().getContents().getId().getPath().toLowerCase();
-                                if (path.contains("completed") || path.contains("overlay")) {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
-        return true;
-    }
-
-    public static boolean shouldHideEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (!CONFIG.itemDisplayBaking.hideBakeableEntities) {
-            return false;
-        }
-        if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-            return true;
-        }
-        return false;
-    }
-
-    public static void invalidateCache(DisplayEntity.ItemDisplayEntity display) {
-        if (display != null) {
-            BOX_CACHE.remove(display.getId());
-        }
-    }
-
-    public static void updateEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (!isBakeable(display)) {
-            if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-                removeEntity(display);
-            }
-            return;
-        }
-
-        BlockPos pos = display.getBlockPos();
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.computeIfAbsent(pos, k -> new CopyOnWriteArrayList<>());
-        for (BakedEntityInfo info : list) {
-            if (info.matches(display)) {
-                if (info.hasSameVisual(display)) {
-                    // Already baked with matching model and transform!
-                    if (display instanceof IBakedDisplay baked) {
-                        baked.skyblockm$setBaked(true);
-                    }
-                    if (PENDING_CULLED_ENTITIES.contains(display.getId())) {
-                        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null || CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-                        if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                                && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-                            return;
-                        }
-                        PENDING_CULLED_ENTITIES.remove(display.getId());
-                        markSectionDirty(pos);
-                    }
-                    return;
-                } else {
-                    // Visual changed (e.g. wire/pipe connected): replace
-                    list.remove(info);
-                    break;
-                }
-            }
-        }
-
-        list.add(new BakedEntityInfo(display, pos));
-        ENTITY_ID_TO_POS.put(display.getId(), pos);
-        ENTITY_LAST_UPDATE.put(display.getId(), System.currentTimeMillis());
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(true);
-        }
-        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null || CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-        if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-            PENDING_CULLED_ENTITIES.add(display.getId());
-            return;
-        }
-        PENDING_CULLED_ENTITIES.remove(display.getId());
-        markSectionDirty(pos);
-    }
-
-    public static void onEntityDataChanged(DisplayEntity.ItemDisplayEntity display) {
-        updateEntity(display);
-    }
-
-    public static void markSectionDirty(BlockPos pos) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null) return;
-        int cx = pos.getX() >> 4;
-        int cy = pos.getY() >> 4;
-        int cz = pos.getZ() >> 4;
-        long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
-
-        boolean isClassic = CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-        if (isClassic) {
-            PENDING_SECTION_REBUILDS.put(sectionLong, System.currentTimeMillis());
-            return;
-        }
-        
-        long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
-        long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
-        
-        long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
-        long targetTime = Math.max(now + settleDelayMs, lastRebuild + cooldownMs);
-        
-        Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
-        if (existingTarget != null) {
-            targetTime = Math.max(targetTime, existingTarget);
-        }
-        
-        PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
-    }
-
-    public static void removeEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(false);
-        }
-        int id = display.getId();
-        PENDING_CULLED_ENTITIES.remove(id);
-        invalidateCache(display);
-        ENTITY_LAST_UPDATE.remove(id);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(id);
-        if (pos == null) {
-            pos = display.getBlockPos();
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.matches(display))) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void removeEntityById(int entityId) {
-        PENDING_CULLED_ENTITIES.remove(entityId);
-        BOX_CACHE.remove(entityId);
-        ENTITY_LAST_UPDATE.remove(entityId);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(entityId);
-        if (pos == null) {
-            return;
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.entityId == entityId)) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void onEntityRemoved(DisplayEntity.ItemDisplayEntity display) {
-        removeEntity(display);
-    }
-
-    public static void onBlockChanged(BlockPos pos, BlockState newState) {
-        if (!newState.isOf(net.minecraft.block.Blocks.BARRIER)) {
-            CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.remove(pos);
-            if (list != null) {
-                MinecraftClient client = MinecraftClient.getInstance();
-                for (BakedEntityInfo info : list) {
-                    ENTITY_ID_TO_POS.remove(info.entityId);
-                    PENDING_CULLED_ENTITIES.remove(info.entityId);
-                    if (client != null && client.world != null) {
-                        net.minecraft.entity.Entity e = client.world.getEntityById(info.entityId);
-                        if (e instanceof IBakedDisplay baked) {
-                            baked.skyblockm$setBaked(false);
-                        }
-                    }
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void fullRebuildSection(int cx, int cy, int cz) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null || client.worldRenderer == null) return;
-
-        STATIC_DISPLAYS.keySet().removeIf(pos -> (pos.getX() >> 4) == cx && (pos.getY() >> 4) == cy && (pos.getZ() >> 4) == cz);
-
-        Box sectionBox = new Box(cx << 4, cy << 4, cz << 4, (cx + 1) << 4, (cy + 1) << 4, (cz + 1) << 4);
-        List<DisplayEntity.ItemDisplayEntity> entities = client.world.getEntitiesByClass(
-                DisplayEntity.ItemDisplayEntity.class, sectionBox, e -> true
-        );
-
-        for (DisplayEntity.ItemDisplayEntity display : entities) {
-            PENDING_CULLED_ENTITIES.remove(display.getId());
-            if (display instanceof IBakedDisplay baked) {
-                baked.skyblockm$setBaked(false);
-            }
-        }
-
-        for (DisplayEntity.ItemDisplayEntity display : entities) {
-            updateEntity(display);
-        }
-
-        long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
-        int bx = (cx << 4) + 8;
-        int by = (cy << 4) + 8;
-        int bz = (cz << 4) + 8;
-        client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
-        SECTION_LAST_REBUILD.put(sectionLong, System.currentTimeMillis());
-        PENDING_SECTION_REBUILDS.remove(sectionLong);
-    }
-
-    public static void tickRebuilds() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.worldRenderer == null) return;
-
-        long now = System.currentTimeMillis();
-
-        if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
-                && CONFIG.itemDisplayBaking.playerChunkRebuildInterval > 0 && client.player != null && client.world != null) {
-            long intervalMs = (long) (CONFIG.itemDisplayBaking.playerChunkRebuildInterval * 1000.0);
-            if (now - LAST_PLAYER_CHUNK_REBUILD >= intervalMs) {
-                LAST_PLAYER_CHUNK_REBUILD = now;
-                int px = ((int) Math.floor(client.player.getX())) >> 4;
-                int py = ((int) Math.floor(client.player.getY())) >> 4;
-                int pz = ((int) Math.floor(client.player.getZ())) >> 4;
-                int minY = client.world.getBottomY() >> 4;
-                int maxY = (client.world.getBottomY() + client.world.getHeight()) >> 4;
-                for (int dy = -1; dy <= 1; dy++) {
-                    int cy = py + dy;
-                    if (cy >= minY && cy <= maxY) {
-                        fullRebuildSection(px, cy, pz);
-                    }
-                }
-            }
-        }
-
-        if (!PENDING_CULLED_ENTITIES.isEmpty() && client.world != null) {
-            var culledIterator = PENDING_CULLED_ENTITIES.iterator();
-            while (culledIterator.hasNext()) {
-                int id = culledIterator.next();
-                net.minecraft.entity.Entity entity = client.world.getEntityById(id);
-                if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
-                    if (display.isRemoved()) {
-                        culledIterator.remove();
-                    } else if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.entityCullingIntegration
-                            || !EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-                        culledIterator.remove();
-                        BlockPos pos = ENTITY_ID_TO_POS.get(id);
-                        if (pos == null) pos = display.getBlockPos();
-                        markSectionDirty(pos);
-                    }
-                } else {
-                    culledIterator.remove();
-                }
-            }
-        }
-
-        if (PENDING_SECTION_REBUILDS.isEmpty()) return;
-
-        java.util.List<Long> readySections = new java.util.ArrayList<>();
-        for (var entry : PENDING_SECTION_REBUILDS.entrySet()) {
-            if (now >= entry.getValue()) {
-                readySections.add(entry.getKey());
-            }
-        }
-        if (readySections.isEmpty()) return;
-
-        if (client.player != null && readySections.size() > 1) {
-            int px = ((int) Math.floor(client.player.getX())) >> 4;
-            int py = ((int) Math.floor(client.player.getY())) >> 4;
-            int pz = ((int) Math.floor(client.player.getZ())) >> 4;
-
-            readySections.sort((s1, s2) -> {
-                int x1 = ChunkSectionPos.unpackX(s1) - px;
-                int y1 = ChunkSectionPos.unpackY(s1) - py;
-                int z1 = ChunkSectionPos.unpackZ(s1) - pz;
-                long dist1 = (long) x1 * x1 + (long) y1 * y1 + (long) z1 * z1;
-
-                int x2 = ChunkSectionPos.unpackX(s2) - px;
-                int y2 = ChunkSectionPos.unpackY(s2) - py;
-                int z2 = ChunkSectionPos.unpackZ(s2) - pz;
-                long dist2 = (long) x2 * x2 + (long) y2 * y2 + (long) z2 * z2;
-
-                return Long.compare(dist1, dist2);
-            });
-        }
-
-        int processed = 0;
-        int maxPerFrame = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? Math.max(1, CONFIG.itemDisplayBaking.maxRebuildsPerFrame) : 8;
-        for (long sectionLong : readySections) {
-            if (processed >= maxPerFrame) break;
-
-            int cx = ChunkSectionPos.unpackX(sectionLong);
-            int cy = ChunkSectionPos.unpackY(sectionLong);
-            int cz = ChunkSectionPos.unpackZ(sectionLong);
-
-            int bx = (cx << 4) + 8;
-            int by = (cy << 4) + 8;
-            int bz = (cz << 4) + 8;
-            client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
-            SECTION_LAST_REBUILD.put(sectionLong, now);
-            PENDING_SECTION_REBUILDS.remove(sectionLong);
-
-            if (!PENDING_CULLED_ENTITIES.isEmpty()) {
-                PENDING_CULLED_ENTITIES.removeIf(id -> {
-                    BlockPos p = ENTITY_ID_TO_POS.get(id);
-                    if (p != null) {
-                        return (p.getX() >> 4) == cx && (p.getY() >> 4) == cy && (p.getZ() >> 4) == cz;
-                    }
-                    return false;
-                });
-            }
-
-            processed++;
-        }
-    }
-
-    public static void clear() {
-        STATIC_DISPLAYS.clear();
-        ENTITY_ID_TO_POS.clear();
-        PENDING_CULLED_ENTITIES.clear();
-        BOX_CACHE.clear();
-        PENDING_SECTION_REBUILDS.clear();
-        SECTION_LAST_REBUILD.clear();
-        ENTITY_LAST_UPDATE.clear();
-        LAST_PLAYER_CHUNK_REBUILD = 0L;
-        ModelBoundsCache.clear();
-        SpriteTranslucencyCache.clear();
-    }
-
-    public static void onChunkReload() {
-        clear();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-                if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
-                    updateEntity(display);
-                }
-            }
-        }
-    }
-
-    public static void onResourceReload() {
-        clear();
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-            }
-            if (client.worldRenderer != null) {
-                client.worldRenderer.reload();
-            }
-        }
-    }
-
-    public static List<BakedEntityInfo> getStaticDisplaysAt(BlockPos pos) {
-        return STATIC_DISPLAYS.get(pos);
-    }
-    
-    public static boolean isBaked(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            return baked.skyblockm$isBaked();
-        }
-        return false;
-    }
-}
-*///?} else {
-
-/*import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
-import org.joml.Matrix4f;
-
-import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-
-import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
-
-public class ItemDisplayBakingManager {
-    public static class BakedEntityInfo {
-        public final int entityId;
-        public final BlockPos pos;
-        public final ItemStack itemStack;
-        public final BakedModel itemModel;
-        public final Matrix4f matrix;
-        public final Object itemTransform;
-        public final Object renderState;
-        public final Object data;
-        public final float yaw;
-        public final float pitch;
-        public final double x, y, z;
-        public final net.minecraft.util.math.AffineTransformation affineTransformation;
-
-        public BakedEntityInfo(DisplayEntity.ItemDisplayEntity display, BlockPos pos) {
-            this.entityId = display.getId();
-            this.pos = pos;
-            this.yaw = display.getYaw();
-            this.pitch = display.getPitch();
-            this.x = display.getX();
-            this.y = display.getY();
-            this.z = display.getZ();
-
-            var rs = display.getRenderState();
-            this.renderState = rs;
-            net.minecraft.util.math.AffineTransformation affine = null;
-            if (rs != null) {
-                try {
-                    affine = rs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            this.affineTransformation = affine;
-            this.data = display.getData();
-            
-            ItemStack stack = ItemStack.EMPTY;
-            BakedModel model = null;
-            Object transform = null;
-            try {
-                var d = display.getData();
-                if (d != null && !d.itemStack().isEmpty()) {
-                    stack = d.itemStack().copy();
-                    transform = d.itemTransform();
-                    model = MinecraftClient.getInstance().getItemRenderer().getModel(stack, null, null, 0);
-                }
-            } catch (Exception e) {
-                // ignore
-            }
-            this.itemStack = stack;
-            this.itemModel = model;
-            this.itemTransform = transform;
-
-            net.minecraft.client.util.math.MatrixStack ms = new net.minecraft.client.util.math.MatrixStack();
-            try {
-                float rx = (float) (display.getX() - pos.getX());
-                float ry = (float) (display.getY() - pos.getY());
-                float rz = (float) (display.getZ() - pos.getZ());
-                ms.translate(rx, ry, rz);
-                
-                org.joml.Quaternionf billboardRot = new org.joml.Quaternionf().rotationYXZ(
-                    (float) Math.toRadians(-display.getYaw()),
-                    (float) Math.toRadians(display.getPitch()),
-                    0.0f
+                List<DisplayEntity.ItemDisplayEntity> entities = client.world.getEntitiesByClass(
+                        DisplayEntity.ItemDisplayEntity.class, wakeBox, e -> true
                 );
-                ms.multiply(billboardRot);
-                
-                if (affine != null) {
-                    ms.multiplyPositionMatrix(affine.getMatrix());
+                for (DisplayEntity.ItemDisplayEntity display : entities) {
+                    ENTITY_STATES.remove(display.getId());
                 }
-                
-                ms.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.PI));
-                
-                var d = display.getData();
-                if (d != null && model != null) {
-                    model.getTransformation().getTransformation(d.itemTransform()).apply(false, ms);
-                }
-                
-                ms.translate(-0.5f, -0.5f, -0.5f);
-            } catch (Exception e) {
-                // ignore
-            }
-            this.matrix = ms.peek().getPositionMatrix();
-        }
-
-        public boolean matches(DisplayEntity.ItemDisplayEntity display) {
-            return this.entityId == display.getId();
-        }
-
-        public boolean hasSameVisual(DisplayEntity.ItemDisplayEntity display) {
-            if (Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.yaw - display.getYaw())) > 0.01f ||
-                Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(this.pitch - display.getPitch())) > 0.01f) {
-                return false;
-            }
-            if (Math.abs(this.x - display.getX()) > 0.001 || Math.abs(this.y - display.getY()) > 0.001 || Math.abs(this.z - display.getZ()) > 0.001) {
-                return false;
-            }
-            var d = display.getData();
-            if (d == null) return false;
-            ItemStack otherStack = d.itemStack();
-            if (otherStack.isEmpty()) return false;
-            if (!ItemStack.areEqual(this.itemStack, otherStack) || !java.util.Objects.equals(this.itemTransform, d.itemTransform())) {
-                return false;
-            }
-            var currentRs = display.getRenderState();
-            net.minecraft.util.math.AffineTransformation currentAffine = null;
-            if (currentRs != null) {
-                try {
-                    currentAffine = currentRs.transformation().interpolate(1.0f);
-                } catch (Exception ignored) {}
-            }
-            if (!java.util.Objects.equals(this.affineTransformation, currentAffine)) {
-                return false;
-            }
-            return true;
-        }
-    }
-
-    private static class BoxCacheEntry {
-        Object renderState;
-        Object data;
-        double x, y, z;
-        float yaw, pitch;
-        Box cachedBox;
-    }
-
-    private static final ConcurrentHashMap<BlockPos, CopyOnWriteArrayList<BakedEntityInfo>> STATIC_DISPLAYS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, BlockPos> ENTITY_ID_TO_POS = new ConcurrentHashMap<>();
-    private static final java.util.Set<Integer> PENDING_CULLED_ENTITIES = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentHashMap<Integer, BoxCacheEntry> BOX_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Long> PENDING_SECTION_REBUILDS = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Long, Long> SECTION_LAST_REBUILD = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Integer, Long> ENTITY_LAST_UPDATE = new ConcurrentHashMap<>();
-    private static long LAST_PLAYER_CHUNK_REBUILD = 0L;
-
-    public static Box getCachedBox(DisplayEntity.ItemDisplayEntity display) {
-        int id = display.getId();
-        BoxCacheEntry entry = BOX_CACHE.computeIfAbsent(id, k -> new BoxCacheEntry());
-        
-        boolean posChanged = entry.x != display.getX() || entry.y != display.getY() || entry.z != display.getZ() ||
-                             entry.yaw != display.getYaw() || entry.pitch != display.getPitch();
-        
-        boolean stateChanged = entry.renderState != display.getRenderState() || entry.data != display.getData();
-        
-        if (stateChanged || posChanged || entry.cachedBox == null) {
-            entry.cachedBox = HitboxUtils.calculateDisplayBox(display);
-            entry.x = display.getX();
-            entry.y = display.getY();
-            entry.z = display.getZ();
-            entry.yaw = display.getYaw();
-            entry.pitch = display.getPitch();
-            entry.renderState = display.getRenderState();
-            entry.data = display.getData();
-        }
-        
-        return entry.cachedBox;
-    }
-
-    public static boolean isBakeable(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (display.getWorld() == null) {
-            return false;
-        }
-        BlockPos pos = display.getBlockPos();
-        if (!display.getWorld().getBlockState(pos).isOf(net.minecraft.block.Blocks.BARRIER)) {
-            return false;
-        }
-        var rs = display.getRenderState();
-        if (rs != null && rs.billboardConstraints() != DisplayEntity.BillboardMode.FIXED) {
-            return false;
-        }
-        var d = display.getData();
-        if (d == null || d.itemStack().isEmpty()) {
-            return false;
-        }
-        if (d.itemStack().getItem() instanceof BlockItem blockItem && !d.itemStack().isOf(net.minecraft.item.Items.BARRIER)) {
-            if (RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState()) == RenderLayer.getTranslucent()) {
-                return false;
-            }
-        }
-        BakedModel model = MinecraftClient.getInstance().getItemRenderer().getModel(d.itemStack(), null, null, 0);
-        if (model == null || model.isBuiltin()) {
-            return false;
-        }
-
-        try {
-            net.minecraft.util.math.random.Random random = net.minecraft.util.math.random.Random.create(42L);
-            Direction[] dirs = new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
-            for (Direction dir : dirs) {
-                List<BakedQuad> quads = model.getQuads(null, dir, random);
-                if (quads != null) {
-                    for (BakedQuad quad : quads) {
-                        if (SpriteTranslucencyCache.isTranslucent(quad.getSprite())) {
-                            return false;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-
-        Box box = getCachedBox(display);
-        if (box == null) return false;
-        double sizeX = box.maxX - box.minX;
-        double sizeY = box.maxY - box.minY;
-        double sizeZ = box.maxZ - box.minZ;
-        double maxSize = CONFIG.itemDisplayBaking.maxBakeSize;
-        if (sizeX > maxSize || sizeY > maxSize || sizeZ > maxSize) {
-            return false;
-        }
-        if (sizeX > 1.05 || sizeY > 1.05 || sizeZ > 1.05) {
-            try {
-                net.minecraft.util.math.random.Random random = net.minecraft.util.math.random.Random.create(42L);
-                Direction[] dirs = new Direction[]{null, Direction.UP, Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
-                for (Direction dir : dirs) {
-                    List<BakedQuad> quads = model.getQuads(null, dir, random);
-                    if (quads != null) {
-                        for (BakedQuad quad : quads) {
-                            if (quad.getSprite() != null && quad.getSprite().getContents() != null) {
-                                String path = quad.getSprite().getContents().getId().getPath().toLowerCase();
-                                if (path.contains("completed") || path.contains("overlay")) {
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
-        return true;
-    }
-
-    public static boolean shouldHideEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            return false;
-        }
-        if (!CONFIG.itemDisplayBaking.hideBakeableEntities) {
-            return false;
-        }
-        if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-            return true;
-        }
-        return false;
-    }
-
-    public static void invalidateCache(DisplayEntity.ItemDisplayEntity display) {
-        if (display != null) {
-            BOX_CACHE.remove(display.getId());
-        }
-    }
-
-    public static void updateEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (!isBakeable(display)) {
-            if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
-                removeEntity(display);
             }
             return;
         }
 
-        BlockPos pos = display.getBlockPos();
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.computeIfAbsent(pos, k -> new CopyOnWriteArrayList<>());
-        for (BakedEntityInfo info : list) {
-            if (info.matches(display)) {
-                if (info.hasSameVisual(display)) {
-                    // Already baked with matching model and transform!
-                    if (display instanceof IBakedDisplay baked) {
-                        baked.skyblockm$setBaked(true);
-                    }
-                    if (PENDING_CULLED_ENTITIES.contains(display.getId())) {
-                        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null || CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-                        if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                                && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-                            return;
-                        }
-                        PENDING_CULLED_ENTITIES.remove(display.getId());
-                        markSectionDirty(pos);
-                    }
-                    return;
-                } else {
-                    // Visual changed (e.g. wire/pipe connected): replace
-                    list.remove(info);
-                    break;
-                }
-            }
-        }
-
-        list.add(new BakedEntityInfo(display, pos));
-        ENTITY_ID_TO_POS.put(display.getId(), pos);
-        ENTITY_LAST_UPDATE.put(display.getId(), System.currentTimeMillis());
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(true);
-        }
-        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null || CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-        if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
-            PENDING_CULLED_ENTITIES.add(display.getId());
-            return;
-        }
-        PENDING_CULLED_ENTITIES.remove(display.getId());
-        markSectionDirty(pos);
-    }
-
-    public static void onEntityDataChanged(DisplayEntity.ItemDisplayEntity display) {
-        updateEntity(display);
-    }
-
-    public static void markSectionDirty(BlockPos pos) {
-        if (CONFIG == null || CONFIG.itemDisplayBaking == null) return;
-        int cx = pos.getX() >> 4;
-        int cy = pos.getY() >> 4;
-        int cz = pos.getZ() >> 4;
-        long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
-
-        boolean isClassic = CONFIG.itemDisplayBaking.mode == despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig.BakingMode.CLASSIC;
-        if (isClassic) {
-            PENDING_SECTION_REBUILDS.put(sectionLong, System.currentTimeMillis());
-            return;
-        }
-        
-        long now = System.currentTimeMillis();
-        long settleDelayMs = Math.max(50, (long) (CONFIG.itemDisplayBaking.chunkSettleTime * 1000.0));
-        long cooldownMs = Math.max(0, (long) (CONFIG.itemDisplayBaking.chunkRebuildCooldown * 1000.0));
-        
-        long lastRebuild = SECTION_LAST_REBUILD.getOrDefault(sectionLong, 0L);
-        long targetTime = Math.max(now + settleDelayMs, lastRebuild + cooldownMs);
-        
-        Long existingTarget = PENDING_SECTION_REBUILDS.get(sectionLong);
-        if (existingTarget != null) {
-            targetTime = Math.max(targetTime, existingTarget);
-        }
-        
-        PENDING_SECTION_REBUILDS.put(sectionLong, targetTime);
-    }
-
-    public static void removeEntity(DisplayEntity.ItemDisplayEntity display) {
-        if (display instanceof IBakedDisplay baked) {
-            baked.skyblockm$setBaked(false);
-        }
-        int id = display.getId();
-        PENDING_CULLED_ENTITIES.remove(id);
-        invalidateCache(display);
-        ENTITY_LAST_UPDATE.remove(id);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(id);
-        if (pos == null) {
-            pos = display.getBlockPos();
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.matches(display))) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void removeEntityById(int entityId) {
-        PENDING_CULLED_ENTITIES.remove(entityId);
-        BOX_CACHE.remove(entityId);
-        ENTITY_LAST_UPDATE.remove(entityId);
-        BlockPos pos = ENTITY_ID_TO_POS.remove(entityId);
-        if (pos == null) {
-            return;
-        }
-        CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.get(pos);
-        if (list != null) {
-            if (list.removeIf(info -> info.entityId == entityId)) {
-                if (list.isEmpty()) {
-                    STATIC_DISPLAYS.remove(pos);
-                }
-                markSectionDirty(pos);
-            }
-        }
-    }
-
-    public static void onEntityRemoved(DisplayEntity.ItemDisplayEntity display) {
-        removeEntity(display);
-    }
-
-    public static void onBlockChanged(BlockPos pos, BlockState newState) {
-        if (!newState.isOf(net.minecraft.block.Blocks.BARRIER)) {
-            CopyOnWriteArrayList<BakedEntityInfo> list = STATIC_DISPLAYS.remove(pos);
-            if (list != null) {
-                MinecraftClient client = MinecraftClient.getInstance();
-                for (BakedEntityInfo info : list) {
-                    ENTITY_ID_TO_POS.remove(info.entityId);
-                    PENDING_CULLED_ENTITIES.remove(info.entityId);
-                    if (client != null && client.world != null) {
-                        net.minecraft.entity.Entity e = client.world.getEntityById(info.entityId);
-                        if (e instanceof IBakedDisplay baked) {
-                            baked.skyblockm$setBaked(false);
-                        }
+        BakedEntityInfo[] removed = STATIC_DISPLAYS.remove(pos);
+        if (removed != null && removed.length > 0) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            for (BakedEntityInfo info : removed) {
+                WORKER.cancel(info.entityId);
+                ENTITY_ID_TO_POS.remove(info.entityId);
+                ENTITY_STATES.remove(info.entityId);
+                PENDING_CULLED_ENTITIES.remove(info.entityId);
+                if (client != null && client.world != null) {
+                    Entity e = client.world.getEntityById(info.entityId);
+                    if (e instanceof IBakedDisplay baked) {
+                        baked.skyblockm$setBaked(false);
+                        baked.skyblockm$setPendingBake(false);
+                        setRenderHidden(client.world, e, false);
+                        PENDING_TICK_SUPPRESS.offer(info.entityId);
                     }
                 }
-                markSectionDirty(pos);
             }
+            markSectionDirty(pos);
         }
     }
 
@@ -2253,33 +1251,89 @@ public class ItemDisplayBakingManager {
         );
 
         for (DisplayEntity.ItemDisplayEntity display : entities) {
-            PENDING_CULLED_ENTITIES.remove(display.getId());
+            int id = display.getId();
+            WORKER.cancel(id);
+            ENTITY_STATES.remove(id);
+            ENTITY_ID_TO_POS.remove(id);
+            PENDING_CULLED_ENTITIES.remove(id);
             if (display instanceof IBakedDisplay baked) {
                 baked.skyblockm$setBaked(false);
+                baked.skyblockm$setPendingBake(false);
             }
+            setRenderHidden(client.world, display, false);
+            setTickSuppressedNow(client.world, display, false);
         }
 
         for (DisplayEntity.ItemDisplayEntity display : entities) {
             updateEntity(display);
         }
 
-        long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
-        int bx = (cx << 4) + 8;
-        int by = (cy << 4) + 8;
-        int bz = (cz << 4) + 8;
-        client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
-        SECTION_LAST_REBUILD.put(sectionLong, System.currentTimeMillis());
-        PENDING_SECTION_REBUILDS.remove(sectionLong);
+        boolean isAsync = CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.asyncBaking;
+        if (!isAsync || entities.isEmpty()) {
+            long sectionLong = ChunkSectionPos.asLong(cx, cy, cz);
+            int bx = (cx << 4) + 8;
+            int by = (cy << 4) + 8;
+            int bz = (cz << 4) + 8;
+            client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
+            SECTION_LAST_REBUILD.put(sectionLong, System.currentTimeMillis());
+            PENDING_SECTION_REBUILDS.remove(sectionLong);
+        }
+    }
+
+    private static void restoreAllEntitiesInWorld(MinecraftClient client) {
+        if (client == null || client.world == null) return;
+        for (Entity entity : client.world.getEntities()) {
+            if (entity instanceof IBakedDisplay baked) {
+                if (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake()) {
+                    baked.skyblockm$setBaked(false);
+                    baked.skyblockm$setPendingBake(false);
+                }
+                setRenderHidden(client.world, entity, false);
+                setTickSuppressedNow(client.world, entity, false);
+            }
+        }
     }
 
     public static void tickRebuilds() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.worldRenderer == null) return;
 
+        boolean nowEnabled = CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled;
+        boolean nowBakeTranslucent = CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.bakeTranslucent;
+
+        // Detect config toggle of enabled / bakeTranslucent at runtime
+        if (LAST_ENABLED_STATE && !nowEnabled) {
+            clear();
+            restoreAllEntitiesInWorld(client);
+            client.worldRenderer.reload();
+        } else if (!LAST_ENABLED_STATE && nowEnabled) {
+            onChunkReload();
+        } else if (nowEnabled && LAST_BAKE_TRANSLUCENT_STATE != nowBakeTranslucent) {
+            onChunkReload();
+        }
+        LAST_ENABLED_STATE = nowEnabled;
+        LAST_BAKE_TRANSLUCENT_STATE = nowBakeTranslucent;
+
+        if (!nowEnabled) return;
+
+        // 1. Apply deferred entityList tick suppression/restoration safely OUTSIDE ClientWorld.tickEntities()
+        if (!PENDING_TICK_SUPPRESS.isEmpty() && client.world != null) {
+            Integer entityId;
+            while ((entityId = PENDING_TICK_SUPPRESS.poll()) != null) {
+                Entity entity = client.world.getEntityById(entityId);
+                if (entity instanceof IBakedDisplay baked) {
+                    setTickSuppressedNow(client.world, entity, baked.skyblockm$isBaked());
+                }
+            }
+        }
+
+        // 2. Drain completed async baking results with a strict main-thread time budget
+        WORKER.drainCompleted(COMMIT_BUDGET_NANOS, result -> commitBakeResult(client, result, null, true));
+
         long now = System.currentTimeMillis();
 
-        if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
-                && CONFIG.itemDisplayBaking.playerChunkRebuildInterval > 0 && client.player != null && client.world != null) {
+        // 3. Optional periodic rebuild of player's chunk
+        if (CONFIG.itemDisplayBaking.playerChunkRebuildInterval > 0 && client.player != null && client.world != null) {
             long intervalMs = (long) (CONFIG.itemDisplayBaking.playerChunkRebuildInterval * 1000.0);
             if (now - LAST_PLAYER_CHUNK_REBUILD >= intervalMs) {
                 LAST_PLAYER_CHUNK_REBUILD = now;
@@ -2297,15 +1351,16 @@ public class ItemDisplayBakingManager {
             }
         }
 
+        // 4. Re-check culled entities that entered view
         if (!PENDING_CULLED_ENTITIES.isEmpty() && client.world != null) {
             var culledIterator = PENDING_CULLED_ENTITIES.iterator();
             while (culledIterator.hasNext()) {
                 int id = culledIterator.next();
-                net.minecraft.entity.Entity entity = client.world.getEntityById(id);
+                Entity entity = client.world.getEntityById(id);
                 if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
                     if (display.isRemoved()) {
                         culledIterator.remove();
-                    } else if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.entityCullingIntegration
+                    } else if (!CONFIG.itemDisplayBaking.entityCullingIntegration
                             || !EntityCullingCompat.isCulledOrOutOfCamera(display)) {
                         culledIterator.remove();
                         BlockPos pos = ENTITY_ID_TO_POS.get(id);
@@ -2320,7 +1375,7 @@ public class ItemDisplayBakingManager {
 
         if (PENDING_SECTION_REBUILDS.isEmpty()) return;
 
-        java.util.List<Long> readySections = new java.util.ArrayList<>();
+        List<Long> readySections = new ArrayList<>();
         for (var entry : PENDING_SECTION_REBUILDS.entrySet()) {
             if (now >= entry.getValue()) {
                 readySections.add(entry.getKey());
@@ -2349,7 +1404,7 @@ public class ItemDisplayBakingManager {
         }
 
         int processed = 0;
-        int maxPerFrame = (CONFIG != null && CONFIG.itemDisplayBaking != null) ? Math.max(1, CONFIG.itemDisplayBaking.maxRebuildsPerFrame) : 8;
+        int maxPerFrame = Math.max(1, CONFIG.itemDisplayBaking.maxRebuildsPerFrame);
         for (long sectionLong : readySections) {
             if (processed >= maxPerFrame) break;
 
@@ -2379,13 +1434,16 @@ public class ItemDisplayBakingManager {
     }
 
     public static void clear() {
+        WORKER.resetGeneration();
         STATIC_DISPLAYS.clear();
         ENTITY_ID_TO_POS.clear();
         PENDING_CULLED_ENTITIES.clear();
         BOX_CACHE.clear();
+        ENTITY_STATES.clear();
+        MODEL_CACHE.clear();
         PENDING_SECTION_REBUILDS.clear();
         SECTION_LAST_REBUILD.clear();
-        ENTITY_LAST_UPDATE.clear();
+        PENDING_TICK_SUPPRESS.clear();
         LAST_PLAYER_CHUNK_REBUILD = 0L;
         ModelBoundsCache.clear();
         SpriteTranslucencyCache.clear();
@@ -2395,9 +1453,12 @@ public class ItemDisplayBakingManager {
         clear();
         MinecraftClient client = MinecraftClient.getInstance();
         if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
+            for (Entity entity : client.world.getEntities()) {
                 if (entity instanceof IBakedDisplay baked) {
                     baked.skyblockm$setBaked(false);
+                    baked.skyblockm$setPendingBake(false);
+                    setRenderHidden(client.world, entity, false);
+                    setTickSuppressedNow(client.world, entity, false);
                 }
                 if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
                     updateEntity(display);
@@ -2410,26 +1471,116 @@ public class ItemDisplayBakingManager {
         clear();
         MinecraftClient client = MinecraftClient.getInstance();
         if (client != null && client.world != null) {
-            for (net.minecraft.entity.Entity entity : client.world.getEntities()) {
-                if (entity instanceof IBakedDisplay baked) {
-                    baked.skyblockm$setBaked(false);
-                }
-            }
+            restoreAllEntitiesInWorld(client);
             if (client.worldRenderer != null) {
                 client.worldRenderer.reload();
             }
         }
     }
 
-    public static List<BakedEntityInfo> getStaticDisplaysAt(BlockPos pos) {
+    public static BakedEntityInfo[] getStaticDisplaysAt(BlockPos pos) {
         return STATIC_DISPLAYS.get(pos);
     }
-    
+
     public static boolean isBaked(DisplayEntity.ItemDisplayEntity display) {
         if (display instanceof IBakedDisplay baked) {
             return baked.skyblockm$isBaked();
         }
         return false;
     }
+
+    private static String reasonName(byte reason) {
+        return switch (reason) {
+            case REASON_NO_BARRIER -> "no_barrier";
+            case REASON_BILLBOARD -> "billboard";
+            case REASON_EMPTY_ITEM -> "empty_item";
+            case REASON_TRANSLUCENT_DISABLED -> "translucent_disabled";
+            case REASON_SPECIAL_OR_EMPTY_MODEL -> "special_or_empty_model";
+            case REASON_TOO_LARGE -> "too_large";
+            default -> "other";
+        };
+    }
+
+    /**
+     * Generates a concise breakdown of all entities in the world and why any
+     * ItemDisplayEntity instances are not baked (used by /sbm_baking_stats).
+     */
+    public static List<String> buildDiagnosticsReport() {
+        List<String> lines = new ArrayList<>();
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.world == null) {
+            lines.add("§cМир не загружен.");
+            return lines;
+        }
+
+        int totalEntities = 0;
+        int totalDisplays = 0;
+        int bakedDisplays = 0;
+        int pendingDisplays = 0;
+        int unbakedDisplays = 0;
+        int otherEntities = 0;
+        Map<String, Integer> otherTypes = new HashMap<>();
+        Map<String, Integer> rejectReasons = new HashMap<>();
+        Map<String, Integer> unbakedDetails = new HashMap<>();
+
+        for (Entity entity : client.world.getEntities()) {
+            totalEntities++;
+            if (entity instanceof DisplayEntity.ItemDisplayEntity display) {
+                totalDisplays++;
+                if (display instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+                    bakedDisplays++;
+                } else if (display instanceof IBakedDisplay baked && baked.skyblockm$isPendingBake()) {
+                    pendingDisplays++;
+                } else {
+                    unbakedDisplays++;
+                    EntityState st = ENTITY_STATES.get(display.getId());
+                    String reason = st != null ? reasonName(st.rejectReason) : "untracked";
+                    rejectReasons.merge(reason, 1, Integer::sum);
+
+                    String itemId = "empty";
+                    var d = display.getData();
+                    if (d != null && !d.itemStack().isEmpty()) {
+                        itemId = Registries.ITEM.getId(d.itemStack().getItem()).getPath();
+                    }
+                    String blockId = Registries.BLOCK.getId(client.world.getBlockState(display.getBlockPos()).getBlock()).getPath();
+                    String detailKey = reason + " (" + itemId + " @ " + blockId + ")";
+                    unbakedDetails.merge(detailKey, 1, Integer::sum);
+                }
+            } else {
+                otherEntities++;
+                String typeId = Registries.ENTITY_TYPE.getId(entity.getType()).getPath();
+                otherTypes.merge(typeId, 1, Integer::sum);
+            }
+        }
+
+        lines.add("§6=== SkyBlockM Baking Stats ===");
+        lines.add("§7Всего сущностей: §f" + totalEntities + " §7(ItemDisplay: §f" + totalDisplays + "§7, прочие: §f" + otherEntities + "§7)");
+        lines.add("§aЗапечено: §f" + bakedDisplays + " §e| В очереди: §f" + pendingDisplays + " §c| Не запечено: §f" + unbakedDisplays);
+        lines.add("§7Кэш моделей: §f" + MODEL_CACHE.size() + " §7| Якорей-блоков: §f" + STATIC_DISPLAYS.size());
+
+        if (!rejectReasons.isEmpty()) {
+            lines.add("§eПричины отказа ItemDisplay:");
+            rejectReasons.entrySet().stream()
+                    .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                    .forEach(e -> lines.add("  §7- §f" + e.getKey() + "§7: §c" + e.getValue()));
+        }
+
+        if (!unbakedDetails.isEmpty()) {
+            lines.add("§eТоп-8 незапечённых ItemDisplay (причина / предмет @ блок):");
+            unbakedDetails.entrySet().stream()
+                    .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                    .limit(8)
+                    .forEach(e -> lines.add("  §7- §f" + e.getKey() + "§7: §c" + e.getValue()));
+        }
+
+        if (!otherTypes.isEmpty()) {
+            lines.add("§bТоп-5 прочих сущностей:");
+            otherTypes.entrySet().stream()
+                    .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                    .limit(5)
+                    .forEach(e -> lines.add("  §7- §f" + e.getKey() + "§7: §b" + e.getValue()));
+        }
+
+        return lines;
+    }
 }
-*///?}
