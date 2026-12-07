@@ -42,7 +42,7 @@ public class BarrierBakedModel extends WrapperBlockStateModel {
                 if (info.quads == null || info.quads.isEmpty()) continue;
 
                 for (ItemDisplayBakingManager.BakedQuadInfo quadInfo : info.quads) {
-                    BlockRenderLayer layer = quadInfo.renderLayer != null ? quadInfo.renderLayer : BlockRenderLayer.TRANSLUCENT;
+                    BlockRenderLayer layer = quadInfo.renderLayer != null ? quadInfo.renderLayer : BlockRenderLayer.CUTOUT;
 
                     emitter.pushTransform(quad -> {
                         // 1. Transform vertex positions
@@ -281,7 +281,7 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             RenderMaterial quadMaterial = MATERIAL_CUTOUT;
                             if (isSpriteTranslucent(quad.getSprite())) {
                                 quadMaterial = MATERIAL_TRANSLUCENT;
-                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem) {
+                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem && !info.itemStack.isOf(net.minecraft.item.Items.BARRIER)) {
                                 RenderLayer layer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
                                 if (layer == RenderLayer.getTranslucent()) {
                                     quadMaterial = MATERIAL_TRANSLUCENT;
@@ -305,6 +305,9 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             }
 
                             if (itemColor != -1) {
+                                if ((itemColor & 0xFF000000) == 0) {
+                                    itemColor |= 0xFF000000;
+                                }
                                 for (int i = 0; i < 4; i++) {
                                     int currentColor = emitter.color(i);
                                     int a = ((currentColor >> 24) & 0xFF) * ((itemColor >> 24) & 0xFF) / 255;
@@ -395,22 +398,8 @@ public class BarrierBakedModel extends ForwardingBakedModel {
         }
     }
 
-    private static RenderMaterial getMaterialFor(ItemDisplayBakingManager.BakedEntityInfo info, Renderer renderer) {
-        initMaterials(renderer);
-        if (info == null || info.itemStack == null || info.itemStack.isEmpty()) {
-            return MATERIAL_TRANSLUCENT;
-        }
-        if (info.itemStack.getItem() instanceof BlockItem blockItem) {
-            RenderLayer layer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
-            if (layer == RenderLayer.getTranslucent()) {
-                return MATERIAL_TRANSLUCENT;
-            } else if (layer == RenderLayer.getCutout() || layer == RenderLayer.getCutoutMipped()) {
-                return MATERIAL_CUTOUT;
-            } else {
-                return MATERIAL_CUTOUT;
-            }
-        }
-        return MATERIAL_TRANSLUCENT;
+    public static boolean isSpriteTranslucent(net.minecraft.client.texture.Sprite sprite) {
+        return SpriteTranslucencyCache.isTranslucent(sprite);
     }
 
     @Override
@@ -435,7 +424,7 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                 BakedModel itemModel = info.itemModel;
 
                 if (itemModel != null && info.matrix != null) {
-                    RenderMaterial material = getMaterialFor(info, renderer);
+                    initMaterials(renderer);
 
                     context.pushTransform(quad -> {
                         // 1. Transform vertex positions
@@ -494,7 +483,16 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                         List<BakedQuad> quads = itemModel.getQuads(null, dir, random);
                         if (quads == null || quads.isEmpty()) continue;
                         for (BakedQuad quad : quads) {
-                            emitter.fromVanilla(quad, material, null);
+                            RenderMaterial quadMaterial = MATERIAL_CUTOUT;
+                            if (isSpriteTranslucent(quad.getSprite())) {
+                                quadMaterial = MATERIAL_TRANSLUCENT;
+                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem && !info.itemStack.isOf(net.minecraft.item.Items.BARRIER)) {
+                                RenderLayer layer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
+                                if (layer == RenderLayer.getTranslucent()) {
+                                    quadMaterial = MATERIAL_TRANSLUCENT;
+                                }
+                            }
+                            emitter.fromVanilla(quad, quadMaterial, null);
 
                             int itemColor = -1;
                             if (quad.hasColor()) {
@@ -512,6 +510,9 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             }
 
                             if (itemColor != -1) {
+                                if ((itemColor & 0xFF000000) == 0) {
+                                    itemColor |= 0xFF000000;
+                                }
                                 for (int i = 0; i < 4; i++) {
                                     int currentColor = emitter.color(i);
                                     int a = ((currentColor >> 24) & 0xFF) * ((itemColor >> 24) & 0xFF) / 255;
@@ -691,7 +692,7 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             RenderMaterial quadMaterial = MATERIAL_CUTOUT;
                             if (isSpriteTranslucent(quad.getSprite())) {
                                 quadMaterial = MATERIAL_TRANSLUCENT;
-                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem) {
+                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem && !info.itemStack.isOf(net.minecraft.item.Items.BARRIER)) {
                                 RenderLayer layer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
                                 if (layer == RenderLayer.getTranslucent()) {
                                     quadMaterial = MATERIAL_TRANSLUCENT;
@@ -717,6 +718,9 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             }
 
                             if (itemColor != -1) {
+                                if ((itemColor & 0xFF000000) == 0) {
+                                    itemColor |= 0xFF000000;
+                                }
                                 for (int i = 0; i < 4; i++) {
                                     int currentColor = emitter.color(i);
                                     int a = ((currentColor >> 24) & 0xFF) * ((itemColor >> 24) & 0xFF) / 255;
@@ -896,7 +900,7 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             RenderMaterial quadMaterial = MATERIAL_CUTOUT;
                             if (isSpriteTranslucent(quad.getSprite())) {
                                 quadMaterial = MATERIAL_TRANSLUCENT;
-                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem) {
+                            } else if (info.itemStack != null && info.itemStack.getItem() instanceof BlockItem blockItem && !info.itemStack.isOf(net.minecraft.item.Items.BARRIER)) {
                                 RenderLayer layer = RenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
                                 if (layer == RenderLayer.getTranslucent()) {
                                     quadMaterial = MATERIAL_TRANSLUCENT;
@@ -922,6 +926,9 @@ public class BarrierBakedModel extends ForwardingBakedModel {
                             }
 
                             if (itemColor != -1) {
+                                if ((itemColor & 0xFF000000) == 0) {
+                                    itemColor |= 0xFF000000;
+                                }
                                 for (int i = 0; i < 4; i++) {
                                     int currentColor = emitter.color(i);
                                     int a = ((currentColor >> 24) & 0xFF) * ((itemColor >> 24) & 0xFF) / 255;

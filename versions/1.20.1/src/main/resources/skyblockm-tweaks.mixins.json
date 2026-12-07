@@ -30,7 +30,8 @@
     "ResourcePackProfileMixin",
     "ServerResourcePackProviderMixin",
     "SplashTextResourceSupplierMixin",
-    "TitleScreenMixin"
+    "TitleScreenMixin",
+    "WorldRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

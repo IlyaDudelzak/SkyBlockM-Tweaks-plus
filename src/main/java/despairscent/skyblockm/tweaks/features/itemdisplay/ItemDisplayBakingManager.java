@@ -127,26 +127,24 @@ public class ItemDisplayBakingManager {
                                     }
                                     Matrix4f layerMatrix = new Matrix4f(layerMs.peek().getPositionMatrix());
 
-                                    BlockRenderLayer layerBlockRenderLayer = BlockRenderLayer.TRANSLUCENT;
-                                    if (stack.getItem() instanceof BlockItem blockItem && !stack.isOf(net.minecraft.item.Items.BARRIER)) {
-                                        BlockRenderLayer blockLayer = BlockRenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
-                                        if (blockLayer == BlockRenderLayer.CUTOUT) {
-                                            layerBlockRenderLayer = BlockRenderLayer.CUTOUT;
-                                        } else if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
-                                            layerBlockRenderLayer = BlockRenderLayer.TRANSLUCENT;
-                                        } else {
-                                            layerBlockRenderLayer = BlockRenderLayer.CUTOUT;
-                                        }
-                                    }
                                     int[] tints = layerAccessor.skyblockm$getTints();
                                     List<BakedQuad> layerQuads = layer.getQuads();
                                     if (layerQuads != null) {
                                         for (BakedQuad quad : layerQuads) {
+                                            BlockRenderLayer quadRenderLayer = BlockRenderLayer.CUTOUT;
+                                            if (SpriteTranslucencyCache.isTranslucent(quad.sprite())) {
+                                                quadRenderLayer = BlockRenderLayer.TRANSLUCENT;
+                                            } else if (stack.getItem() instanceof BlockItem blockItem && !stack.isOf(net.minecraft.item.Items.BARRIER)) {
+                                                BlockRenderLayer blockLayer = BlockRenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
+                                                if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
+                                                    quadRenderLayer = BlockRenderLayer.TRANSLUCENT;
+                                                }
+                                            }
                                             int tintColor = -1;
                                             if (quad.hasTint() && quad.tintIndex() >= 0 && tints != null && quad.tintIndex() < tints.length) {
                                                 tintColor = tints[quad.tintIndex()];
                                             }
-                                            bakedQuads.add(new BakedQuadInfo(quad, layerMatrix, layerBlockRenderLayer, tintColor));
+                                            bakedQuads.add(new BakedQuadInfo(quad, layerMatrix, quadRenderLayer, tintColor));
                                         }
                                     }
                                 }
@@ -258,6 +256,12 @@ public class ItemDisplayBakingManager {
         if (client == null || client.getItemModelManager() == null) {
             return false;
         }
+        if (d.itemStack().getItem() instanceof BlockItem blockItem && !d.itemStack().isOf(net.minecraft.item.Items.BARRIER)) {
+            BlockRenderLayer blockLayer = BlockRenderLayers.getBlockLayer(blockItem.getBlock().getDefaultState());
+            if (blockLayer == BlockRenderLayer.TRANSLUCENT) {
+                return false;
+            }
+        }
         ItemRenderState itemRenderState = new ItemRenderState();
         try {
             client.getItemModelManager().updateForNonLivingEntity(itemRenderState, d.itemStack(), d.itemTransform(), display);
@@ -274,6 +278,14 @@ public class ItemDisplayBakingManager {
                 if (layers[l] instanceof ILayerRenderStateAccessor layerAccessor) {
                     if (layerAccessor.skyblockm$getSpecialModelType() != null) {
                         return false;
+                    }
+                }
+                List<BakedQuad> layerQuads = layers[l].getQuads();
+                if (layerQuads != null) {
+                    for (BakedQuad quad : layerQuads) {
+                        if (SpriteTranslucencyCache.isTranslucent(quad.sprite())) {
+                            return false;
+                        }
                     }
                 }
             }
@@ -460,6 +472,7 @@ public class ItemDisplayBakingManager {
         SECTION_LAST_REBUILD.clear();
         ENTITY_LAST_UPDATE.clear();
         ModelBoundsCache.clear();
+        SpriteTranslucencyCache.clear();
     }
 
 
