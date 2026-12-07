@@ -400,7 +400,12 @@ public class ClothConfigImplementation {
                 builder.entryBuilder().startEnumSelector(i18n("config.updater.channel"), Config.UpdateChannel.class, CONFIG.updater.channel)
                         .setTooltip(i18n("config.updater.channel.tooltip"))
                         .setDefaultValue(Config.DEFAULT.updater.channel)
-                        .setSaveConsumer(value -> CONFIG.updater.channel = value)
+                        .setSaveConsumer(value -> {
+                            if (value != previousUpdaterChannel) {
+                                CONFIG.updater.channelUserSelected = true;
+                            }
+                            CONFIG.updater.channel = value;
+                        })
                         .build()
         )).build());
 

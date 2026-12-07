@@ -308,7 +308,7 @@ public class SkyBlockPackManager {
                 HttpResponse<Void> headResponse = HTTP_CLIENT.send(headRequest, HttpResponse.BodyHandlers.discarding());
                 String etag = headResponse.headers().firstValue("etag").orElse("");
 
-                boolean exists = Files.exists(packPath) && Files.size(packPath) > 1000;
+                boolean exists = isValidPackZip(packPath);
                 boolean sameEtag = !etag.isEmpty() && etag.equals(CONFIG.skyblockPackOptimization.lastGitLabEtag);
 
                 if (exists && sameEtag) {
@@ -328,6 +328,11 @@ public class SkyBlockPackManager {
                     Path tmpPath = client.getResourcePackDir().resolve(PACK_FILENAME + ".tmp");
                     try (InputStream in = getResponse.body()) {
                         Files.copy(in, tmpPath, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    if (!isValidPackZip(tmpPath)) {
+                        Files.deleteIfExists(tmpPath);
+                        LOGGER.warn("SkyBlockM Tweaks: Downloaded GitLab pack was invalid/corrupted, aborting replacement.");
+                        return;
                     }
                     replacePackFile(tmpPath, packPath);
                     invalidateSha1Cache();
@@ -383,11 +388,7 @@ public class SkyBlockPackManager {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null) return false;
         Path packPath = client.getResourcePackDir().resolve(PACK_FILENAME);
-        try {
-            if (!Files.exists(packPath) || Files.size(packPath) < 1000) {
-                return false;
-            }
-        } catch (Exception e) {
+        if (!isValidPackZip(packPath)) {
             return false;
         }
 
@@ -498,6 +499,11 @@ public class SkyBlockPackManager {
                 Files.createDirectories(packDir);
                 Path tmpPath = packDir.resolve(PACK_FILENAME + ".tmp");
                 Files.copy(downloadedPath, tmpPath, StandardCopyOption.REPLACE_EXISTING);
+                if (!isValidPackZip(tmpPath)) {
+                    Files.deleteIfExists(tmpPath);
+                    LOGGER.warn("SkyBlockM Tweaks: Downloaded server pack {} is not a valid zip with pack.mcmeta, skipping cache.", downloadedPath);
+                    return;
+                }
                 replacePackFile(tmpPath, packPath);
                 invalidateSha1Cache();
 
@@ -517,6 +523,19 @@ public class SkyBlockPackManager {
                 LOGGER.error("SkyBlockM Tweaks: Failed to cache server resource pack from {}", downloadedPath, e);
             }
         });
+    }
+
+    private static boolean isValidPackZip(Path file) {
+        try {
+            if (file == null || !Files.exists(file) || Files.size(file) < 1000) {
+                return false;
+            }
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+                return zip.getEntry("pack.mcmeta") != null;
+            }
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static void replacePackFile(Path tmpPath, Path packPath) throws Exception {

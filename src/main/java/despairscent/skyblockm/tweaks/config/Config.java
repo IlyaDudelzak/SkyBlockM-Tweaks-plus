@@ -263,6 +263,7 @@ public class Config {
     public static class UpdaterConfig {
         public boolean enabled = true;
         public UpdateChannel channel = despairscent.skyblockm.tweaks.features.updater.UpdateChecker.getBuiltUpdateChannel();
+        public boolean channelUserSelected = false;
         public String ignoredVersion = "";
         public String lastNightlyTimestamp = "";
     }
@@ -346,7 +347,7 @@ public class Config {
             }
             if (config.updater == null) {
                 config.updater = new UpdaterConfig();
-            } else if (config.updater.channel == null) {
+            } else if (config.updater.channel == null || !config.updater.channelUserSelected) {
                 config.updater.channel = despairscent.skyblockm.tweaks.features.updater.UpdateChecker.getBuiltUpdateChannel();
             }
 
