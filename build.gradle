@@ -40,14 +40,6 @@ repositories {
 	}
 }
 
-configurations {
-	hotwireMod {
-		canBeConsumed = false
-		canBeResolved = true
-		transitive = false
-	}
-}
-
 loom {
     if (file("src/main/resources/skyblockm-tweaks.accesswidener").exists()) {
         accessWidenerPath = file("src/main/resources/skyblockm-tweaks.accesswidener")
@@ -73,7 +65,14 @@ dependencies {
 	modImplementation "com.terraformersmc:modmenu:${modmenu_version}"
 
 	if (project.hasProperty("hotwire_version") && !project.property("hotwire_version").toString().isEmpty()) {
-		hotwireMod "maven.modrinth:irenehotwire:${project.property('hotwire_version')}"
+		modLocalRuntime("maven.modrinth:irenehotwire:${project.property('hotwire_version')}") {
+			exclude(group: "net.fabricmc.fabric-api")
+		}
+	}
+	if (project.hasProperty("ias_version") && !project.property("ias_version").toString().isEmpty()) {
+		modLocalRuntime("maven.modrinth:in-game-account-switcher:${project.property('ias_version')}") {
+			exclude(group: "net.fabricmc.fabric-api")
+		}
 	}
 }
 
@@ -128,35 +127,19 @@ java {
 }
 
 if (project.hasProperty("hotwire_version") && !project.property("hotwire_version").toString().isEmpty()) {
-	def hotwireConfig = configurations.hotwireMod
 	def runModsDir = layout.projectDirectory.dir("run/mods")
-	def installHotwire = tasks.register("installHotwire") {
-		group = "loom"
-		description = "Installs Hotwire into run/mods for live mod reloading."
-		inputs.files(hotwireConfig)
-		doLast {
+	tasks.withType(JavaExec).matching { it.name == "runClient" }.configureEach {
+		doFirst {
+			// Удаляем старую копию Hotwire из run/mods, чтобы избежать дубликата с modLocalRuntime
 			def modsDir = runModsDir.asFile
-			modsDir.mkdirs()
-			def resolvedFiles = hotwireConfig.files
-			def targetNames = resolvedFiles.collect { it.name } as Set
-			modsDir.listFiles()?.each { existing ->
-				if ((existing.name.startsWith("hotwire-") || existing.name.startsWith("irenehotwire-")) && existing.name.endsWith(".jar") && !targetNames.contains(existing.name)) {
-					existing.delete()
-				}
-			}
-			resolvedFiles.each { jar ->
-				def dest = new File(modsDir, jar.name)
-				if (!dest.exists() || dest.length() != jar.length()) {
-					jar.withInputStream { input ->
-						dest.withOutputStream { output -> output << input }
+			if (modsDir.exists()) {
+				modsDir.listFiles()?.each { existing ->
+					if ((existing.name.startsWith("hotwire-") || existing.name.startsWith("irenehotwire-")) && existing.name.endsWith(".jar")) {
+						existing.delete()
 					}
 				}
 			}
 		}
-	}
-
-	tasks.withType(JavaExec).matching { it.name == "runClient" }.configureEach {
-		dependsOn(installHotwire)
 		try {
 			def jbr = javaToolchains.launcherFor {
 				languageVersion = JavaLanguageVersion.of(targetJava)
