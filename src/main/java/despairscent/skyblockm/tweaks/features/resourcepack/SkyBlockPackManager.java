@@ -15,6 +15,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -23,6 +24,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,6 +32,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 import static despairscent.skyblockm.tweaks.ModUtils.LOGGER;
@@ -71,6 +75,12 @@ public class SkyBlockPackManager {
 
     public static boolean isServerPackManuallyDisabled(String packId) {
         return packId != null && MANUALLY_DISABLED_SERVER_PACKS.contains(packId);
+    }
+
+    public static boolean isServerModeEnabled() {
+        return CONFIG != null
+                && CONFIG.skyblockPackOptimization != null
+                && CONFIG.skyblockPackOptimization.mode == Config.AutoLoadMode.SERVER;
     }
 
     public static void onServerDisconnect() {
@@ -144,8 +154,10 @@ public class SkyBlockPackManager {
             checkAndDownloadGitLabPack(client, packPath);
         }
 
-        // Ensure pack is in enabled list if it exists
-        ensurePackEnabled(client, packPath, false);
+        // Ensure pack is in enabled list if it exists and is valid
+        if (isValidPackZip(packPath)) {
+            ensurePackEnabled(client, packPath, false);
+        }
     }
 
     public static void onConfigModeChanged(MinecraftClient client) {
@@ -153,9 +165,11 @@ public class SkyBlockPackManager {
         Path packPath = client.getResourcePackDir().resolve(PACK_FILENAME);
         if (CONFIG.skyblockPackOptimization.mode == Config.AutoLoadMode.GITLAB) {
             checkAndDownloadGitLabPack(client, packPath);
-            ensurePackEnabled(client, packPath, false);
+            if (isValidPackZip(packPath)) {
+                ensurePackEnabled(client, packPath, false);
+            }
         } else if (CONFIG.skyblockPackOptimization.mode == Config.AutoLoadMode.SERVER) {
-            if (Files.exists(packPath)) {
+            if (isValidPackZip(packPath)) {
                 ensurePackEnabled(client, packPath, false);
             }
         }
@@ -166,11 +180,7 @@ public class SkyBlockPackManager {
     }
 
     public static boolean ensurePackEnabled(MinecraftClient client, Path packPath, boolean forceReload) {
-        try {
-            if (client == null || !Files.exists(packPath) || Files.size(packPath) < 1000) {
-                return false;
-            }
-        } catch (Exception e) {
+        if (client == null || !isValidPackZip(packPath)) {
             return false;
         }
 
@@ -183,8 +193,31 @@ public class SkyBlockPackManager {
     }
 
     private static boolean ensurePackEnabledOnMainThread(MinecraftClient client, Path packPath, boolean forceReload) {
+        if (!activatePackInManagerWithoutReload(client, packPath, forceReload)) {
+            return false;
+        }
+        if (forceReload || !wasLastActivationAlreadyActive) {
+            System.gc();
+            client.reloadResources();
+            System.gc();
+            LOGGER.info("SkyBlockM Tweaks: Enabled and loaded {}.", PACK_FILENAME);
+        }
+        return getEnabledPackIds(client.getResourcePackManager()).contains(PACK_ID);
+    }
+
+    private static boolean wasLastActivationAlreadyActive = false;
+
+    /**
+     * Scans and enables file/SkyBlockM.zip in both options.txt and ResourcePackManager
+     * without invoking client.reloadResources() itself.
+     */
+    public static boolean activatePackInManagerWithoutReload(MinecraftClient client, Path packPath, boolean forceRescan) {
+        if (client == null || !isValidPackZip(packPath)) {
+            return false;
+        }
+
         ResourcePackManager manager = client.getResourcePackManager();
-        if (!manager.hasProfile(PACK_ID) || forceReload) {
+        if (!manager.hasProfile(PACK_ID) || forceRescan) {
             manager.scanPacks();
         }
 
@@ -194,44 +227,18 @@ public class SkyBlockPackManager {
             return false;
         }
 
-        boolean optionsChanged = syncPackInOptions(client, profile);
+        syncPackInOptions(client, profile);
 
         List<String> activeEnabled = new ArrayList<>(getEnabledPackIds(manager));
         boolean alreadyActive = activeEnabled.contains(PACK_ID);
+        wasLastActivationAlreadyActive = alreadyActive;
 
-        if (!alreadyActive || forceReload) {
-            if (!alreadyActive) {
-                insertPackAfterDefaults(activeEnabled, PACK_ID);
-                manager.setEnabledProfiles(activeEnabled);
-            }
-            System.gc();
-            client.reloadResources();
-            System.gc();
-            LOGGER.info("SkyBlockM Tweaks: Enabled and loaded {}.", PACK_FILENAME);
-        } else if (optionsChanged) {
-            LOGGER.info("SkyBlockM Tweaks: Synced {} in options.txt.", PACK_FILENAME);
+        if (!alreadyActive) {
+            insertPackAfterDefaults(activeEnabled, PACK_ID);
+            manager.setEnabledProfiles(activeEnabled);
         }
 
         return getEnabledPackIds(manager).contains(PACK_ID);
-    }
-
-    private static void addPackToOptionsOnly(MinecraftClient client, Path packPath) {
-        try {
-            if (client == null || !Files.exists(packPath) || Files.size(packPath) < 1000) {
-                return;
-            }
-        } catch (Exception e) {
-            return;
-        }
-
-        ResourcePackManager manager = client.getResourcePackManager();
-        manager.scanPacks();
-        ResourcePackProfile profile = manager.getProfile(PACK_ID);
-        if (profile == null) {
-            LOGGER.warn("SkyBlockM Tweaks: Cached {} could not be scanned as a valid resource pack.", PACK_FILENAME);
-            return;
-        }
-        syncPackInOptions(client, profile);
     }
 
     private static boolean syncPackInOptions(MinecraftClient client, ResourcePackProfile profile) {
@@ -261,14 +268,11 @@ public class SkyBlockPackManager {
         return optionsChanged;
     }
 
-    private static void disablePackWithoutReload(MinecraftClient client) {
+    public static void disablePackWithoutReload(MinecraftClient client) {
         if (client == null) return;
         Runnable action = () -> {
             ResourcePackManager manager = client.getResourcePackManager();
             manager.disable(PACK_ID);
-            if (client.options.resourcePacks.remove(PACK_ID)) {
-                client.options.write();
-            }
         };
         if (client.isOnThread()) {
             action.run();
@@ -308,7 +312,7 @@ public class SkyBlockPackManager {
                 HttpResponse<Void> headResponse = HTTP_CLIENT.send(headRequest, HttpResponse.BodyHandlers.discarding());
                 String etag = headResponse.headers().firstValue("etag").orElse("");
 
-                boolean exists = isValidPackZip(packPath);
+                boolean exists = isSkyBlockMPackZip(packPath);
                 boolean sameEtag = !etag.isEmpty() && etag.equals(CONFIG.skyblockPackOptimization.lastGitLabEtag);
 
                 if (exists && sameEtag) {
@@ -329,9 +333,9 @@ public class SkyBlockPackManager {
                     try (InputStream in = getResponse.body()) {
                         Files.copy(in, tmpPath, StandardCopyOption.REPLACE_EXISTING);
                     }
-                    if (!isValidPackZip(tmpPath)) {
+                    if (!isSkyBlockMPackZip(tmpPath)) {
                         Files.deleteIfExists(tmpPath);
-                        LOGGER.warn("SkyBlockM Tweaks: Downloaded GitLab pack was invalid/corrupted, aborting replacement.");
+                        LOGGER.warn("SkyBlockM Tweaks: Downloaded GitLab pack was invalid or not SkyBlockM, aborting replacement.");
                         return;
                     }
                     replacePackFile(tmpPath, packPath);
@@ -388,7 +392,7 @@ public class SkyBlockPackManager {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null) return false;
         Path packPath = client.getResourcePackDir().resolve(PACK_FILENAME);
-        if (!isValidPackZip(packPath)) {
+        if (!isSkyBlockMPackZip(packPath)) {
             return false;
         }
 
@@ -399,8 +403,6 @@ public class SkyBlockPackManager {
         if (CONFIG.skyblockPackOptimization.mode == Config.AutoLoadMode.SERVER) {
             String expectedHash = getPacketHash(packet);
             if (expectedHash == null || expectedHash.isEmpty()) {
-                // Server did not provide a hash, so we cannot confirm local pack is up-to-date.
-                disablePackWithoutReload(client);
                 return false;
             }
 
@@ -410,9 +412,8 @@ public class SkyBlockPackManager {
                     : expectedHash.equalsIgnoreCase(CONFIG.skyblockPackOptimization.lastHash);
 
             if (!hashMatches) {
-                LOGGER.info("SkyBlockM Tweaks: Server pack hash changed (local: {}, server: {}), downloading updated pack...",
-                        localSha1.isEmpty() ? CONFIG.skyblockPackOptimization.lastHash : localSha1, expectedHash);
-                disablePackWithoutReload(client);
+                LOGGER.info("SkyBlockM Tweaks: Incoming server pack hash differs from local {} (local: {}, server: {}), letting client download.",
+                        PACK_FILENAME, localSha1.isEmpty() ? CONFIG.skyblockPackOptimization.lastHash : localSha1, expectedHash);
                 return false;
             }
 
@@ -432,12 +433,9 @@ public class SkyBlockPackManager {
         /*unmarkServerPackManuallyDisabled("server");
         *///?}
 
-        if (CONFIG == null || CONFIG.skyblockPackOptimization == null) return;
-        if (CONFIG.skyblockPackOptimization.mode != Config.AutoLoadMode.SERVER) return;
+        if (!isServerModeEnabled()) return;
 
         String packetUrl = getPacketUrl(packet);
-        if (!isSkyBlockM(serverAddress, packetUrl)) return;
-
         String expectedHash = getPacketHash(packet);
         PendingServerPack pending = new PendingServerPack(
                 packetUrl != null ? packetUrl : "",
@@ -449,89 +447,192 @@ public class SkyBlockPackManager {
         *///?} else {
         PENDING_SERVER_PACKS.put(packet.id(), pending);
         //?}
-
-        LOGGER.info("SkyBlockM Tweaks: Tracking server pack download to cache as {} (hash: {}).",
-                PACK_FILENAME, pending.expectedHash().isEmpty() ? "<none>" : pending.expectedHash());
     }
 
-    public static void onServerPackLoaded(UUID packId, Path downloadedPath) {
-        if (CONFIG == null || CONFIG.skyblockPackOptimization == null) return;
-        if (CONFIG.skyblockPackOptimization.mode != Config.AutoLoadMode.SERVER) return;
+    /**
+     * Promotes a downloaded SkyBlockM server resource pack into persistent resourcepacks/SkyBlockM.zip
+     * and activates it in options + ResourcePackManager (without calling client.reloadResources()).
+     * Returns true if successfully cached and activated; returns false if it's not a SkyBlockM pack
+     * or if the file could not be replaced (e.g., locked on Windows).
+     */
+    public static boolean promoteServerPackToLocal(MinecraftClient client, UUID packId, Path downloadedPath) {
+        if (client == null || downloadedPath == null || !isServerModeEnabled()) {
+            return false;
+        }
+
+        if (!isSkyBlockMPackZip(downloadedPath)) {
+            LOGGER.info("SkyBlockM Tweaks: Downloaded server pack {} is not the SkyBlockM resource pack, leaving {} untouched.",
+                    downloadedPath.getFileName(), PACK_FILENAME);
+            return false;
+        }
 
         PendingServerPack pending = packId != null ? PENDING_SERVER_PACKS.remove(packId) : null;
-        if (pending == null && !isSkyBlockM(null, null)) {
-            return;
-        }
-
         String expectedHash = pending != null ? pending.expectedHash() : "";
-        cacheDownloadedServerPackAsync(downloadedPath, expectedHash);
-    }
-
-    public static void onLegacyServerPackLoaded(Path downloadedPath) {
-        if (CONFIG == null || CONFIG.skyblockPackOptimization == null) return;
-        if (CONFIG.skyblockPackOptimization.mode != Config.AutoLoadMode.SERVER) return;
-
-        PendingServerPack pending = pendingLegacyServerPack;
-        pendingLegacyServerPack = null;
-        if (pending == null && !isSkyBlockM(null, null)) {
-            return;
-        }
-
-        String expectedHash = pending != null ? pending.expectedHash() : "";
-        cacheDownloadedServerPackAsync(downloadedPath, expectedHash);
-    }
-
-    private static void cacheDownloadedServerPackAsync(Path downloadedPath, String expectedHash) {
-        if (downloadedPath == null) return;
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null) return;
 
         Path packDir = client.getResourcePackDir();
         Path packPath = packDir.resolve(PACK_FILENAME);
 
-        CompletableFuture.runAsync(() -> {
-            try {
-                if (!Files.exists(downloadedPath) || Files.size(downloadedPath) < 1000) {
-                    LOGGER.warn("SkyBlockM Tweaks: Downloaded server pack {} does not exist or is too small.", downloadedPath);
-                    return;
-                }
+        try {
+            Files.createDirectories(packDir);
+            Path tmpPath = packDir.resolve(PACK_FILENAME + ".tmp");
+            Files.copy(downloadedPath, tmpPath, StandardCopyOption.REPLACE_EXISTING);
+            replacePackFile(tmpPath, packPath);
+            invalidateSha1Cache();
 
-                Files.createDirectories(packDir);
-                Path tmpPath = packDir.resolve(PACK_FILENAME + ".tmp");
-                Files.copy(downloadedPath, tmpPath, StandardCopyOption.REPLACE_EXISTING);
-                if (!isValidPackZip(tmpPath)) {
-                    Files.deleteIfExists(tmpPath);
-                    LOGGER.warn("SkyBlockM Tweaks: Downloaded server pack {} is not a valid zip with pack.mcmeta, skipping cache.", downloadedPath);
-                    return;
-                }
-                replacePackFile(tmpPath, packPath);
-                invalidateSha1Cache();
+            String actualSha1 = getLocalPackSha1(packPath);
+            String hashToStore = !actualSha1.isEmpty()
+                    ? actualSha1
+                    : (expectedHash != null ? expectedHash.toLowerCase(Locale.ROOT) : "");
 
-                String actualSha1 = getLocalPackSha1(packPath);
-                String hashToStore = !actualSha1.isEmpty()
-                        ? actualSha1
-                        : (expectedHash != null ? expectedHash.toLowerCase(Locale.ROOT) : "");
-
-                if (!hashToStore.isEmpty()) {
-                    CONFIG.skyblockPackOptimization.lastHash = hashToStore;
-                    CONFIG.save();
-                }
-
-                LOGGER.info("SkyBlockM Tweaks: Cached downloaded server pack to {} (SHA1: {}).", PACK_FILENAME, hashToStore);
-                client.execute(() -> addPackToOptionsOnly(client, packPath));
-            } catch (Exception e) {
-                LOGGER.error("SkyBlockM Tweaks: Failed to cache server resource pack from {}", downloadedPath, e);
+            if (!hashToStore.isEmpty()) {
+                CONFIG.skyblockPackOptimization.lastHash = hashToStore;
+                CONFIG.save();
             }
-        });
+
+            if (!activatePackInManagerWithoutReload(client, packPath, true)) {
+                return false;
+            }
+
+            LOGGER.info("SkyBlockM Tweaks: Promoted downloaded SkyBlockM server pack to persistent {} (SHA1: {}).",
+                    PACK_FILENAME, hashToStore);
+            return true;
+        } catch (Exception e) {
+            LOGGER.warn("SkyBlockM Tweaks: Could not immediately replace {} (possibly file-locked), will retry after reload: {}",
+                    PACK_FILENAME, e.getMessage());
+            return false;
+        }
     }
 
-    private static boolean isValidPackZip(Path file) {
+    //? if <1.20.2 {
+    /*public static CompletableFuture<Void> promoteLegacyServerPackToLocal(Path downloadedPath) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || downloadedPath == null || !isServerModeEnabled()) {
+            return null;
+        }
+        if (!isSkyBlockMPackZip(downloadedPath)) {
+            LOGGER.info("SkyBlockM Tweaks: Downloaded server pack {} is not the SkyBlockM resource pack, leaving {} untouched.",
+                    downloadedPath.getFileName(), PACK_FILENAME);
+            return null;
+        }
+
+        PendingServerPack pending = pendingLegacyServerPack;
+        pendingLegacyServerPack = null;
+        String expectedHash = pending != null ? pending.expectedHash() : "";
+
+        Path packDir = client.getResourcePackDir();
+        Path packPath = packDir.resolve(PACK_FILENAME);
+
+        try {
+            Files.createDirectories(packDir);
+            Path tmpPath = packDir.resolve(PACK_FILENAME + ".tmp");
+            Files.copy(downloadedPath, tmpPath, StandardCopyOption.REPLACE_EXISTING);
+            replacePackFile(tmpPath, packPath);
+            invalidateSha1Cache();
+
+            String actualSha1 = getLocalPackSha1(packPath);
+            String hashToStore = !actualSha1.isEmpty()
+                    ? actualSha1
+                    : (expectedHash != null ? expectedHash.toLowerCase(Locale.ROOT) : "");
+
+            if (!hashToStore.isEmpty()) {
+                CONFIG.skyblockPackOptimization.lastHash = hashToStore;
+                CONFIG.save();
+            }
+
+            if (client.isOnThread()) {
+                if (!activatePackInManagerWithoutReload(client, packPath, true)) {
+                    return null;
+                }
+                LOGGER.info("SkyBlockM Tweaks: Promoted downloaded SkyBlockM server pack to persistent {} (SHA1: {}).",
+                        PACK_FILENAME, hashToStore);
+                return client.reloadResourcesConcurrently();
+            } else {
+                CompletableFuture<Void> future = new CompletableFuture<>();
+                client.execute(() -> {
+                    if (activatePackInManagerWithoutReload(client, packPath, true)) {
+                        LOGGER.info("SkyBlockM Tweaks: Promoted downloaded SkyBlockM server pack to persistent {} (SHA1: {}).",
+                                PACK_FILENAME, hashToStore);
+                        client.reloadResourcesConcurrently().whenComplete((v, err) -> {
+                            if (err != null) future.completeExceptionally(err);
+                            else future.complete(null);
+                        });
+                    } else {
+                        future.complete(null);
+                    }
+                });
+                return future;
+            }
+        } catch (Exception e) {
+            LOGGER.warn("SkyBlockM Tweaks: Could not immediately replace {} on 1.20.1, will retry after reload: {}",
+                    PACK_FILENAME, e.getMessage());
+            return null;
+        }
+    }
+    *///?}
+
+    /**
+     * Checks that the file is a valid ZIP archive containing pack.mcmeta.
+     */
+    public static boolean isValidPackZip(Path file) {
         try {
             if (file == null || !Files.exists(file) || Files.size(file) < 1000) {
                 return false;
             }
-            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+            try (ZipFile zip = new ZipFile(file.toFile())) {
                 return zip.getEntry("pack.mcmeta") != null;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Checks that the file is specifically the SkyBlockM resource pack (not a hub or other server pack),
+     * by verifying pack.mcmeta description or distinctive SkyBlockM asset namespaces.
+     */
+    public static boolean isSkyBlockMPackZip(Path file) {
+        try {
+            if (file == null || !Files.exists(file) || Files.size(file) < 1000) {
+                return false;
+            }
+            try (ZipFile zip = new ZipFile(file.toFile())) {
+                ZipEntry mcmeta = zip.getEntry("pack.mcmeta");
+                if (mcmeta == null) {
+                    return false;
+                }
+                try (InputStream in = zip.getInputStream(mcmeta)) {
+                    String metaText = new String(in.readNBytes(65536), StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+                    if (metaText.contains("skyblockm")) {
+                        return true;
+                    }
+                }
+
+                int matchedNamespaces = 0;
+                boolean hasElectricity = false;
+                boolean hasElectricStorage = false;
+                boolean hasMechsAndTechs = false;
+                boolean hasSkyblock = false;
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    String name = entries.nextElement().getName();
+                    if (!hasElectricity && name.startsWith("assets/electricity/")) {
+                        hasElectricity = true;
+                        matchedNamespaces++;
+                    } else if (!hasElectricStorage && name.startsWith("assets/electric_storage/")) {
+                        hasElectricStorage = true;
+                        matchedNamespaces++;
+                    } else if (!hasMechsAndTechs && name.startsWith("assets/mechsandtechs/")) {
+                        hasMechsAndTechs = true;
+                        matchedNamespaces++;
+                    } else if (!hasSkyblock && name.startsWith("assets/skyblock/")) {
+                        hasSkyblock = true;
+                        matchedNamespaces++;
+                    }
+                    if (matchedNamespaces >= 2) {
+                        return true;
+                    }
+                }
+                return false;
             }
         } catch (Exception e) {
             return false;
