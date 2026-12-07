@@ -204,7 +204,7 @@ public class Config {
     }
 
     public static class SkyblockPackOptimizationConfig {
-        public AutoLoadMode mode = AutoLoadMode.GITLAB;
+        public AutoLoadMode mode = AutoLoadMode.SERVER;
         public boolean enabled = true;
         public String lastHash = "4fe5bd8aafcdd4d75ce672121371c5f112443c64";
         public String lastGitLabEtag = "";
