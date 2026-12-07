@@ -22,13 +22,24 @@ import java.util.function.Consumer;
 
 public class ModDownloader {
 
+    public enum InstallOutcome {
+        APPLIED_LIVE_HOTWIRE,
+        INSTALLED_NEXT_START,
+        INSTALLED_RESTART_REQUIRED
+    }
+
     public interface DownloadProgressCallback {
         void onProgress(float percentage, long downloadedBytes, long totalBytes);
     }
 
-    public static void downloadAndInstall(UpdateInfo update, DownloadProgressCallback progressCallback,
-                                          Runnable onComplete, Consumer<String> onError) {
+    public static void downloadAndInstall(UpdateInfo update,
+                                          DownloadProgressCallback progressCallback,
+                                          Runnable onHotwireApplying,
+                                          Consumer<InstallOutcome> onComplete,
+                                          Consumer<String> onError) {
         CompletableFuture.runAsync(() -> {
+            Path stagingDir = null;
+            Path tempFile = null;
             try {
                 HttpClient client = HttpClient.newBuilder()
                         .followRedirects(HttpClient.Redirect.ALWAYS)
@@ -43,65 +54,85 @@ public class ModDownloader {
 
                 HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
                 if (response.statusCode() != 200) {
-                    onError.accept("HTTP " + response.statusCode());
+                    if (onError != null) onError.accept("HTTP " + response.statusCode());
                     return;
                 }
 
                 long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(update.assetSize);
+                boolean useHotwire = HotwireCompat.isAvailable();
 
                 Path modsDir = getModsDirectory();
                 if (!Files.exists(modsDir)) {
                     Files.createDirectories(modsDir);
                 }
 
-                Path targetJar = modsDir.resolve(update.assetName);
-                Path tempJar = modsDir.resolve(update.assetName + ".download");
+                // When Hotwire is active, stage outside mods/ first so ModsFolderWatch does not race with planChange()
+                if (useHotwire) {
+                    stagingDir = Files.createTempDirectory("skyblockm-hotwire-update-");
+                    tempFile = stagingDir.resolve(update.assetName);
+                } else {
+                    tempFile = modsDir.resolve(update.assetName + ".download");
+                }
 
-                try {
-                    try (InputStream in = response.body();
-                         OutputStream out = Files.newOutputStream(tempJar, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                try (InputStream in = response.body();
+                     OutputStream out = Files.newOutputStream(tempFile, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
 
-                        byte[] buffer = new byte[8192];
-                        long downloaded = 0;
-                        int read;
-                        while ((read = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, read);
-                            downloaded += read;
-                            if (contentLength > 0 && progressCallback != null) {
-                                float percent = (float) downloaded / contentLength;
-                                progressCallback.onProgress(percent, downloaded, contentLength);
-                            }
+                    byte[] buffer = new byte[8192];
+                    long downloaded = 0;
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                        downloaded += read;
+                        if (contentLength > 0 && progressCallback != null) {
+                            float percent = (float) downloaded / contentLength;
+                            progressCallback.onProgress(percent, downloaded, contentLength);
                         }
                     }
-
-                    // Атомарно перемещаем временный файл в целевой jar
-                    Files.move(tempJar, targetJar, StandardCopyOption.REPLACE_EXISTING);
-                } catch (Exception downloadEx) {
-                    try {
-                        Files.deleteIfExists(tempJar);
-                    } catch (Exception ignored) {}
-                    throw downloadEx;
                 }
+
+                if (useHotwire) {
+                    if (onHotwireApplying != null) {
+                        onHotwireApplying.run();
+                    }
+                    HotwireCompat.InstallResult hwResult = HotwireCompat.installJarLive(tempFile);
+                    if (hwResult.status == HotwireCompat.InstallStatus.APPLIED_NOW) {
+                        ModUtils.LOGGER.info("[ModDownloader] Обновление применено на лету через Hotwire: {}", update.assetName);
+                        saveInstalledMetadata(update, true);
+                        cleanupQuietly(tempFile, stagingDir);
+                        if (onComplete != null) onComplete.accept(InstallOutcome.APPLIED_LIVE_HOTWIRE);
+                        return;
+                    }
+                    if (hwResult.status == HotwireCompat.InstallStatus.APPLIED_NEXT_START) {
+                        ModUtils.LOGGER.info("[ModDownloader] Hotwire запланировал обновление на следующий запуск: {}", update.assetName);
+                        saveInstalledMetadata(update, false);
+                        cleanupQuietly(tempFile, stagingDir);
+                        if (onComplete != null) onComplete.accept(InstallOutcome.INSTALLED_NEXT_START);
+                        return;
+                    }
+                    ModUtils.LOGGER.info("[ModDownloader] Hotwire не смог применить на лету ({}), устанавливаем классическим способом в mods/", hwResult.detail);
+                }
+
+                // Classic installation directly into mods/
+                Path targetJar = modsDir.resolve(update.assetName);
+                Files.move(tempFile, targetJar, StandardCopyOption.REPLACE_EXISTING);
+                tempFile = null; // moved successfully
+                cleanupQuietly(null, stagingDir);
+
                 ModUtils.LOGGER.info("[ModDownloader] Новый jar успешно загружен: " + targetJar.getFileName());
 
-                // Отключаем или удаляем старый jar мода
                 Path currentJar = getCurrentJarPath();
                 if (currentJar != null && Files.exists(currentJar) &&
                         !currentJar.toAbsolutePath().normalize().equals(targetJar.toAbsolutePath().normalize())) {
                     disableOrDeleteOldJar(currentJar);
                 }
 
-                if (update.isNightly && ModUtils.CONFIG != null && ModUtils.CONFIG.updater != null) {
-                    ModUtils.CONFIG.updater.lastNightlyTimestamp = update.publishedAt;
-                    ModUtils.CONFIG.save();
-                }
-
-                UpdateChecker.onUpdateInstalled();
+                saveInstalledMetadata(update, false);
 
                 if (onComplete != null) {
-                    onComplete.run();
+                    onComplete.accept(InstallOutcome.INSTALLED_RESTART_REQUIRED);
                 }
             } catch (Exception e) {
+                cleanupQuietly(tempFile, stagingDir);
                 ModUtils.LOGGER.error("[ModDownloader] Ошибка загрузки обновления", e);
                 if (onError != null) {
                     String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
@@ -111,13 +142,28 @@ public class ModDownloader {
         });
     }
 
+    private static void saveInstalledMetadata(UpdateInfo update, boolean appliedLive) {
+        if (update.isNightly && ModUtils.CONFIG != null && ModUtils.CONFIG.updater != null) {
+            ModUtils.CONFIG.updater.lastNightlyTimestamp = update.publishedAt;
+            ModUtils.CONFIG.save();
+        }
+        UpdateChecker.onUpdateInstalled(update, appliedLive);
+    }
+
+    private static void cleanupQuietly(Path file, Path dir) {
+        try {
+            if (file != null) Files.deleteIfExists(file);
+        } catch (Throwable ignored) {}
+        try {
+            if (dir != null) Files.deleteIfExists(dir);
+        } catch (Throwable ignored) {}
+    }
+
     private static void disableOrDeleteOldJar(Path oldJar) {
         try {
             Files.deleteIfExists(oldJar);
             ModUtils.LOGGER.info("[ModDownloader] Старый jar удален: " + oldJar.getFileName());
         } catch (Exception e) {
-            // В Windows JVM держит открытый файл jar во время работы.
-            // Переименование в .disabled предотвращает его повторную загрузку Fabric'ом при следующем старте:
             try {
                 Path disabled = oldJar.resolveSibling(oldJar.getFileName().toString() + ".disabled");
                 Files.move(oldJar, disabled, StandardCopyOption.REPLACE_EXISTING);

@@ -36,15 +36,20 @@ public class ModLoader implements ClientModInitializer {
         /*BlockRenderLayerMap.INSTANCE.putBlock(Blocks.BARRIER, RenderLayer.getCutoutMipped());
         *///?}
 
-        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_baking_stats")
                 .executes(ctx -> {
                     for (String line : ItemDisplayBakingManager.buildDiagnosticsReport()) {
                         ctx.getSource().sendFeedback(net.minecraft.text.Text.literal(line));
                     }
                     return 1;
-                }))
-        );
+                }));
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_update")
+                .executes(ctx -> {
+                    despairscent.skyblockm.tweaks.features.updater.UpdateChecker.openUpdatePromptFromCommand(net.minecraft.client.MinecraftClient.getInstance());
+                    return 1;
+                }));
+        });
 
         net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.resource.ResourceType.CLIENT_RESOURCES).registerReloadListener(
             new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener() {

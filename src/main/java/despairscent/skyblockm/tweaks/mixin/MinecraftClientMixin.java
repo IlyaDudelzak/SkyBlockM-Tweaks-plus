@@ -70,6 +70,7 @@ public class MinecraftClientMixin implements IMinecraftClientAccessor {
         if (previousScreen instanceof AnvilScreen previous && screen instanceof AnvilScreen) {
             ((IAnvilScreenMixin) screen).skyblockm_tweaks$handlePrevious(previous);
         }
+        despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onScreenChanged((MinecraftClient) (Object) this, screen);
     }
 
     @Inject(method = "tick", at = @At("TAIL"))

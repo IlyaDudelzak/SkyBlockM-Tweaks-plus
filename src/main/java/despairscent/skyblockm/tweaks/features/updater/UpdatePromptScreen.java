@@ -15,14 +15,17 @@ public class UpdatePromptScreen extends Screen {
     private enum State {
         IDLE,
         DOWNLOADING,
+        APPLYING_HOTWIRE,
         COMPLETED,
         ERROR
     }
 
     private final Screen parent;
     private final UpdateInfo update;
+    private final boolean hotwireAvailable;
 
     private State state = State.IDLE;
+    private ModDownloader.InstallOutcome installOutcome = ModDownloader.InstallOutcome.INSTALLED_RESTART_REQUIRED;
     private float downloadProgress = 0.0f;
     private long downloadedBytes = 0;
     private long totalBytes = 0;
@@ -35,6 +38,7 @@ public class UpdatePromptScreen extends Screen {
 
     private ButtonWidget btnRestart;
     private ButtonWidget btnDone;
+    private ButtonWidget btnDoneLive;
 
     private final List<String> changelogLines = new ArrayList<>();
 
@@ -42,9 +46,9 @@ public class UpdatePromptScreen extends Screen {
         super(Text.literal("SkyBlockM Tweaks+ Обновление"));
         this.parent = parent;
         this.update = update;
+        this.hotwireAvailable = HotwireCompat.isAvailable();
         this.totalBytes = update.assetSize;
 
-        // Разделяем описание релиза на строки для отображения и очищаем Markdown-разметку
         if (update.body != null && !update.body.isEmpty()) {
             String[] lines = update.body.split("\n");
             for (String line : lines) {
@@ -59,12 +63,9 @@ public class UpdatePromptScreen extends Screen {
     private static String cleanMarkdown(String line) {
         if (line == null) return "";
         String s = line.trim();
-        // Убираем префиксы цитат и заголовков (>, ###)
         s = s.replaceAll("^(?:>\\s*)+", "");
         s = s.replaceAll("^#+\\s*", "");
-        // Заменяем Markdown-ссылки [текст](url) на текст
         s = s.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1");
-        // Убираем обратные кавычки и форматирование (**жирный**, __подчёркнутый__, ~~зачёркнутый~~)
         s = s.replace("`", "");
         s = s.replace("**", "");
         s = s.replace("__", "");
@@ -77,15 +78,16 @@ public class UpdatePromptScreen extends Screen {
         super.init();
 
         int boxWidth = 340;
-        int boxHeight = 220;
+        int boxHeight = 228;
         int boxLeft = (this.width - boxWidth) / 2;
         int boxTop = (this.height - boxHeight) / 2;
 
         int btnWidth = 145;
         int btnHeight = 20;
 
-        // Кнопки для состояния IDLE / DOWNLOADING
-        btnDownload = this.addDrawableChild(ButtonWidget.builder(Text.literal("Скачать и установить"), btn -> startDownload())
+        String downloadLabel = hotwireAvailable ? "Обновить без перезапуска" : "Скачать и установить";
+
+        btnDownload = this.addDrawableChild(ButtonWidget.builder(Text.literal(downloadLabel), btn -> startDownload())
                 .dimensions(boxLeft + 20, boxTop + boxHeight - 56, btnWidth, btnHeight)
                 .build());
 
@@ -101,7 +103,7 @@ public class UpdatePromptScreen extends Screen {
                 .dimensions(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 30, btnWidth, btnHeight)
                 .build());
 
-        // Кнопки для состояния COMPLETED
+        // Кнопки для состояния COMPLETED (классический перезапуск)
         btnRestart = this.addDrawableChild(ButtonWidget.builder(Text.literal("Перезапустить игру"), btn -> restartGame())
                 .dimensions(boxLeft + 20, boxTop + boxHeight - 38, btnWidth, btnHeight)
                 .build());
@@ -110,27 +112,39 @@ public class UpdatePromptScreen extends Screen {
                 .dimensions(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 38, btnWidth, btnHeight)
                 .build());
 
+        // Кнопка для состояния COMPLETED при живом обновлении Hotwire (без перезапуска!)
+        btnDoneLive = this.addDrawableChild(ButtonWidget.builder(Text.literal("Готово (продолжить игру)"), btn -> this.close())
+                .dimensions(boxLeft + (boxWidth - 190) / 2, boxTop + boxHeight - 38, 190, btnHeight)
+                .build());
+
         updateButtonVisibility();
     }
 
     private void updateButtonVisibility() {
-        boolean idleOrDownloading = (state == State.IDLE || state == State.DOWNLOADING);
-        btnDownload.visible = idleOrDownloading;
-        btnOpenGitHub.visible = idleOrDownloading;
-        btnLater.visible = idleOrDownloading;
-        btnSkip.visible = idleOrDownloading;
+        boolean idleOrBusy = (state == State.IDLE || state == State.DOWNLOADING || state == State.APPLYING_HOTWIRE);
+        btnDownload.visible = idleOrBusy;
+        btnOpenGitHub.visible = idleOrBusy;
+        btnLater.visible = idleOrBusy;
+        btnSkip.visible = idleOrBusy;
 
         boolean isCompleted = (state == State.COMPLETED);
-        btnRestart.visible = isCompleted;
-        btnDone.visible = isCompleted;
+        boolean appliedLive = isCompleted && (installOutcome == ModDownloader.InstallOutcome.APPLIED_LIVE_HOTWIRE);
+        btnRestart.visible = isCompleted && !appliedLive;
+        btnDone.visible = isCompleted && !appliedLive;
+        btnDoneLive.visible = appliedLive;
 
-        if (state == State.DOWNLOADING) {
+        if (state == State.DOWNLOADING || state == State.APPLYING_HOTWIRE) {
             btnDownload.active = false;
             btnLater.active = false;
             btnSkip.active = false;
+        } else if (state == State.IDLE) {
+            btnDownload.active = true;
+            btnLater.active = true;
+            btnSkip.active = true;
         } else if (state == State.ERROR) {
             btnDownload.visible = true;
             btnDownload.active = true;
+            btnOpenGitHub.visible = true;
             btnLater.visible = true;
             btnLater.active = true;
         }
@@ -149,6 +163,15 @@ public class UpdatePromptScreen extends Screen {
                 () -> {
                     if (this.client != null) {
                         this.client.execute(() -> {
+                            this.state = State.APPLYING_HOTWIRE;
+                            updateButtonVisibility();
+                        });
+                    }
+                },
+                (outcome) -> {
+                    if (this.client != null) {
+                        this.client.execute(() -> {
+                            this.installOutcome = outcome;
                             this.state = State.COMPLETED;
                             updateButtonVisibility();
                         });
@@ -201,38 +224,31 @@ public class UpdatePromptScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        // Затемнение всего экрана
         context.fill(0, 0, this.width, this.height, 0xC0101010);
 
         int boxWidth = 340;
-        int boxHeight = 220;
+        int boxHeight = 228;
         int boxLeft = (this.width - boxWidth) / 2;
         int boxTop = (this.height - boxHeight) / 2;
 
-        // Фон карточки диалога
         context.fill(boxLeft, boxTop, boxLeft + boxWidth, boxTop + boxHeight, 0xEE1E1E1E);
 
-        // Рамка карточки
-        int borderColor = update.isNightly ? 0xFFFFAA00 : 0xFF55FF55;
+        int borderColor = hotwireAvailable ? 0xFF55FFFF : (update.isNightly ? 0xFFFFAA00 : 0xFF55FF55);
         context.fill(boxLeft, boxTop, boxLeft + boxWidth, boxTop + 1, borderColor);
         context.fill(boxLeft, boxTop + boxHeight - 1, boxLeft + boxWidth, boxTop + boxHeight, borderColor);
         context.fill(boxLeft, boxTop, boxLeft + 1, boxTop + boxHeight, borderColor);
         context.fill(boxLeft + boxWidth - 1, boxTop, boxLeft + boxWidth, boxTop + boxHeight, borderColor);
 
-        // Заголовок
         String badge = update.isNightly ? "§e[Dev / Nightly]" : "§a[Релиз]";
         context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§6§lSkyBlockM Tweaks+ " + badge), boxLeft + boxWidth / 2, boxTop + 12, 0xFFFFFFFF);
 
-        // Версии
         String currentVer = UpdateChecker.getCurrentModVersion();
         String verInfo = String.format("§7Текущая: §f%s §7➔ Новая: §a%s", currentVer, update.version);
         context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(verInfo), boxLeft + boxWidth / 2, boxTop + 27, 0xFFFFFFFF);
 
-        // Разделительная линия
         context.fill(boxLeft + 15, boxTop + 40, boxLeft + boxWidth - 15, boxTop + 41, 0xFF444444);
 
         if (state == State.IDLE) {
-            // Список изменений (до 5 строк)
             context.drawText(this.textRenderer, Text.literal("§eЧто нового:"), boxLeft + 20, boxTop + 47, 0xFFFFFFFF, false);
             int lineY = boxTop + 60;
             int maxLines = 4;
@@ -248,7 +264,9 @@ public class UpdatePromptScreen extends Screen {
                 count++;
             }
 
-            // Размер файла
+            if (hotwireAvailable) {
+                context.drawText(this.textRenderer, Text.literal("§b⚡ Hotwire активен — обновление без перезапуска и выхода"), boxLeft + 20, boxTop + boxHeight - 86, 0xFF55FFFF, false);
+            }
             if (update.assetSize > 0) {
                 float sizeMb = (float) update.assetSize / (1024 * 1024);
                 context.drawText(this.textRenderer, Text.literal(String.format("§8Размер файла: %.1f МБ", sizeMb)), boxLeft + 20, boxTop + boxHeight - 74, 0xFF888888, false);
@@ -257,7 +275,6 @@ public class UpdatePromptScreen extends Screen {
         } else if (state == State.DOWNLOADING) {
             context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§eЗагрузка обновления..."), boxLeft + boxWidth / 2, boxTop + 65, 0xFFFFFFFF);
 
-            // Прогресс бар
             int barX = boxLeft + 20;
             int barY = boxTop + 85;
             int barW = boxWidth - 40;
@@ -272,13 +289,27 @@ public class UpdatePromptScreen extends Screen {
                     (float) downloadedBytes / (1024 * 1024),
                     (float) totalBytes / (1024 * 1024));
             context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(progressText), boxLeft + boxWidth / 2, barY + 3, 0xFFFFFFFF);
-
             context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Пожалуйста, подождите..."), boxLeft + boxWidth / 2, boxTop + 110, 0xFF888888);
 
+        } else if (state == State.APPLYING_HOTWIRE) {
+            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§b⚡ Установка через Hotwire..."), boxLeft + boxWidth / 2, boxTop + 70, 0xFF55FFFF);
+            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fПрименяем новую версию на лету."), boxLeft + boxWidth / 2, boxTop + 92, 0xFFFFFFFF);
+            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Перезапуск игры и выход с сервера не требуются."), boxLeft + boxWidth / 2, boxTop + 112, 0xFFAAAAAA);
+
         } else if (state == State.COMPLETED) {
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление успешно установлено!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fНовый jar сохранён в папку mods."), boxLeft + boxWidth / 2, boxTop + 85, 0xFFFFFFFF);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Для применения изменений перезапустите игру."), boxLeft + boxWidth / 2, boxTop + 105, 0xFFAAAAAA);
+            if (installOutcome == ModDownloader.InstallOutcome.APPLIED_LIVE_HOTWIRE) {
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление применено на лету!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§bHotwire §fустановил и перезагрузил мод."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Перезапуск игры и выход с сервера не требуются."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
+            } else if (installOutcome == ModDownloader.InstallOutcome.INSTALLED_NEXT_START) {
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление запланировано в Hotwire!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fЭта версия требует перезапуска игры."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Мод обновится при следующем запуске."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
+            } else {
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление успешно установлено!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fНовый jar сохранён в папку mods."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
+                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Для применения изменений перезапустите игру."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
+            }
 
         } else if (state == State.ERROR) {
             context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§c✖ Ошибка загрузки обновления"), boxLeft + boxWidth / 2, boxTop + 65, 0xFFFF5555);
