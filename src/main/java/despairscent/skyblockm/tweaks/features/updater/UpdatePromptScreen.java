@@ -44,16 +44,32 @@ public class UpdatePromptScreen extends Screen {
         this.update = update;
         this.totalBytes = update.assetSize;
 
-        // Разделяем описание релиза на строки для отображения
+        // Разделяем описание релиза на строки для отображения и очищаем Markdown-разметку
         if (update.body != null && !update.body.isEmpty()) {
             String[] lines = update.body.split("\n");
             for (String line : lines) {
-                String trimmed = line.trim();
-                if (!trimmed.isEmpty()) {
-                    changelogLines.add(trimmed);
+                String cleaned = cleanMarkdown(line);
+                if (!cleaned.isEmpty()) {
+                    changelogLines.add(cleaned);
                 }
             }
         }
+    }
+
+    private static String cleanMarkdown(String line) {
+        if (line == null) return "";
+        String s = line.trim();
+        // Убираем префиксы цитат и заголовков (>, ###)
+        s = s.replaceAll("^(?:>\\s*)+", "");
+        s = s.replaceAll("^#+\\s*", "");
+        // Заменяем Markdown-ссылки [текст](url) на текст
+        s = s.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1");
+        // Убираем обратные кавычки и форматирование (**жирный**, __подчёркнутый__, ~~зачёркнутый~~)
+        s = s.replace("`", "");
+        s = s.replace("**", "");
+        s = s.replace("__", "");
+        s = s.replace("~~", "");
+        return s.trim();
     }
 
     @Override
