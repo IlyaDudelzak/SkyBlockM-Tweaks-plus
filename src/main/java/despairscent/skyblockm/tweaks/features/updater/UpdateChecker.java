@@ -138,10 +138,14 @@ public class UpdateChecker {
     }
 
     public static String getCurrentModVersion() {
-        return FabricLoader.getInstance().getModContainer("skyblockm-tweaks")
+        String fromLoader = FabricLoader.getInstance().getModContainer("skyblockm-tweaks")
                 .or(() -> FabricLoader.getInstance().getModContainer("skyblockm-tweaks-plus"))
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
+        if (!lastInstalledVersion.isEmpty() && lastInstalledBuild > extractBuildNumber(fromLoader)) {
+            return lastInstalledVersion;
+        }
+        return fromLoader;
     }
 
     public static String getMinecraftVersion() {

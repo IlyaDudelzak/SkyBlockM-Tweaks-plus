@@ -164,6 +164,7 @@ public class ItemDisplayBakingManager {
         volatile byte status;
         volatile byte rejectReason;
         long generation;
+        long nextRetryMs;
         BlockPos entityPos;
         BlockPos anchorPos;
         double x, y, z;
@@ -176,6 +177,8 @@ public class ItemDisplayBakingManager {
             this.status = status;
             this.rejectReason = rejectReason;
             this.generation = generation;
+            this.nextRetryMs = (status == STATE_NOT_BAKEABLE && rejectReason == REASON_NO_BARRIER)
+                    ? (System.currentTimeMillis() + 1000L) : 0L;
             this.entityPos = entityPos;
             this.anchorPos = anchorPos;
             this.x = x;
@@ -713,11 +716,9 @@ public class ItemDisplayBakingManager {
         if (sizeX > snap.maxBakeSize || sizeY > snap.maxBakeSize || sizeZ > snap.maxBakeSize) {
             return new BakeResult(snap, false, REASON_TOO_LARGE, null, worldBox);
         }
-        // Semi-transparent multiblock overlays (e.g. nuclear_reactor/completed wrapping solid casings by ~0.001px)
-        // get occluded by chunk vertex quantization / depth test when baked; keep them dynamic while 1x1 cables stay baked.
-        if (resolved.hasTranslucentQuads && (sizeX > 1.05 || sizeY > 1.05 || sizeZ > 1.05)) {
-            return new BakeResult(snap, false, REASON_TRANSLUCENT_MULTIBLOCK, null, worldBox);
-        }
+        // Push semi-transparent multiblock overlay quads (e.g. nuclear_reactor/completed) outward by 0.003 blocks
+        // along their face normal so Sodium vertex quantization / depth test never occludes them behind solid casings.
+        boolean isMultiblockOverlay = resolved.hasTranslucentQuads && (sizeX > 1.05 || sizeY > 1.05 || sizeZ > 1.05);
 
         float rx = (float) (snap.x - snap.anchorPos.getX());
         float ry = (float) (snap.y - snap.anchorPos.getY());
@@ -744,14 +745,16 @@ public class ItemDisplayBakingManager {
             }
             boolean flipWinding = layerMatrix.determinant() < 0.0f;
             for (int i = 0; i < layer.quads.length; i++) {
-                builder.addQuad(layer.quads[i], layerMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i]);
+                float offset = (isMultiblockOverlay && layer.layerIds[i] == PreBakedQuad.LAYER_TRANSLUCENT) ? 0.003f : 0.0f;
+                builder.addQuad(layer.quads[i], layerMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i], offset);
             }
         }
         //?} else {
         /*boolean flipWinding = baseMatrix.determinant() < 0.0f;
         ResolvedLayer layer = resolved.layers[0];
         for (int i = 0; i < layer.quads.length; i++) {
-            builder.addQuad(layer.quads[i], baseMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i]);
+            float offset = (isMultiblockOverlay && layer.layerIds[i] == PreBakedQuad.LAYER_TRANSLUCENT) ? 0.003f : 0.0f;
+            builder.addQuad(layer.quads[i], baseMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i], offset);
         }
         *///?}
 
@@ -906,7 +909,9 @@ public class ItemDisplayBakingManager {
         if (state != null && state.matches(entityPos, x, y, z, yaw, pitch, rs, d, gen)) {
             byte status = state.status;
             if (status == STATE_NOT_BAKEABLE) {
-                return;
+                if (state.rejectReason != REASON_NO_BARRIER || System.currentTimeMillis() < state.nextRetryMs) {
+                    return;
+                }
             }
             if (status == STATE_PENDING) {
                 if (display instanceof IBakedDisplay baked) {
@@ -923,9 +928,10 @@ public class ItemDisplayBakingManager {
                 setRenderHidden(world, display, true);
                 PENDING_TICK_SUPPRESS.offer(entityId);
                 if (PENDING_CULLED_ENTITIES.contains(entityId)) {
-                    boolean isClassic = CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
-                    if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                            && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
+                    boolean canUseEntityCulling = CONFIG.itemDisplayBaking.mode != ItemDisplayBakingConfig.BakingMode.CLASSIC
+                            && CONFIG.itemDisplayBaking.entityCullingIntegration
+                            && !CONFIG.itemDisplayBaking.hideBakeableEntities;
+                    if (canUseEntityCulling && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
                         return;
                     }
                     PENDING_CULLED_ENTITIES.remove(entityId);
@@ -1099,12 +1105,14 @@ public class ItemDisplayBakingManager {
             PENDING_TICK_SUPPRESS.offer(result.entityId);
         }
 
+        boolean canUseEntityCulling = CONFIG != null && CONFIG.itemDisplayBaking != null
+                && CONFIG.itemDisplayBaking.mode != ItemDisplayBakingConfig.BakingMode.CLASSIC
+                && CONFIG.itemDisplayBaking.entityCullingIntegration
+                && !CONFIG.itemDisplayBaking.hideBakeableEntities;
+
         if (!geometryChanged) {
             if (PENDING_CULLED_ENTITIES.contains(result.entityId)) {
-                boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null
-                        || CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
-                if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                        && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
+                if (canUseEntityCulling && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
                     return;
                 }
                 PENDING_CULLED_ENTITIES.remove(result.entityId);
@@ -1113,10 +1121,7 @@ public class ItemDisplayBakingManager {
             return;
         }
 
-        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null
-                || CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
-        if (!isClassic && CONFIG.itemDisplayBaking.entityCullingIntegration
-                && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
+        if (canUseEntityCulling && EntityCullingCompat.isCulledOrOutOfCamera(display)) {
             PENDING_CULLED_ENTITIES.add(result.entityId);
             return;
         }
@@ -1411,6 +1416,10 @@ public class ItemDisplayBakingManager {
 
         int processed = 0;
         int maxPerFrame = Math.max(1, CONFIG.itemDisplayBaking.maxRebuildsPerFrame);
+        int minSectionY = client.world != null ? (client.world.getBottomY() >> 4) : Integer.MIN_VALUE;
+        int maxSectionY = client.world != null ? ((client.world.getBottomY() + client.world.getHeight() - 1) >> 4) : Integer.MAX_VALUE;
+        BlockPos.Mutable sectionCenter = new BlockPos.Mutable();
+
         for (long sectionLong : readySections) {
             if (processed >= maxPerFrame) break;
 
@@ -1418,9 +1427,27 @@ public class ItemDisplayBakingManager {
             int cy = ChunkSectionPos.unpackY(sectionLong);
             int cz = ChunkSectionPos.unpackZ(sectionLong);
 
+            if (client.world != null) {
+                if (cy < minSectionY || cy > maxSectionY || !client.world.getChunkManager().isChunkLoaded(cx, cz)) {
+                    PENDING_SECTION_REBUILDS.remove(sectionLong);
+                    continue;
+                }
+            }
+
             int bx = (cx << 4) + 8;
             int by = (cy << 4) + 8;
             int bz = (cz << 4) + 8;
+            sectionCenter.set(bx, by, bz);
+
+            // Critical for Sodium (and vanilla): RenderSectionManager.scheduleRebuild silently drops
+            // rebuild requests when RenderSection == null or !section.isBuilt() (e.g. while initial
+            // chunk build is still in flight using pre-bake empty STATIC_DISPLAYS).
+            // Defer this section until it finishes its initial build so the rebuild is guaranteed to run.
+            if (!client.worldRenderer.isRenderingReady(sectionCenter)) {
+                PENDING_SECTION_REBUILDS.put(sectionLong, now + 100L);
+                continue;
+            }
+
             client.worldRenderer.scheduleBlockRenders(bx, by, bz, bx, by, bz);
             SECTION_LAST_REBUILD.put(sectionLong, now);
             PENDING_SECTION_REBUILDS.remove(sectionLong);
@@ -1563,7 +1590,8 @@ public class ItemDisplayBakingManager {
         lines.add("§6=== SkyBlockM Baking Stats ===");
         lines.add("§7Всего сущностей: §f" + totalEntities + " §7(ItemDisplay: §f" + totalDisplays + "§7, прочие: §f" + otherEntities + "§7)");
         lines.add("§aЗапечено: §f" + bakedDisplays + " §e| В очереди: §f" + pendingDisplays + " §c| Не запечено: §f" + unbakedDisplays);
-        lines.add("§7Кэш моделей: §f" + MODEL_CACHE.size() + " §7| Якорей-блоков: §f" + STATIC_DISPLAYS.size());
+        lines.add("§7Кэш моделей: §f" + MODEL_CACHE.size() + " §7| Якорей-блоков: §f" + STATIC_DISPLAYS.size()
+                + " §7| Очередь секций: §f" + PENDING_SECTION_REBUILDS.size());
 
         if (!rejectReasons.isEmpty()) {
             lines.add("§eПричины отказа ItemDisplay:");
@@ -1588,6 +1616,83 @@ public class ItemDisplayBakingManager {
                     .forEach(e -> lines.add("  §7- §f" + e.getKey() + "§7: §b" + e.getValue()));
         }
 
+        return lines;
+    }
+
+    /**
+     * Inspects nearby ItemDisplayEntity instances (within 8 blocks) focusing on multiblocks / translucent / paper models.
+     */
+    public static List<String> buildInspectNearbyReport() {
+        List<String> lines = new ArrayList<>();
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.world == null || client.player == null) {
+            lines.add("§cМир не загружен.");
+            return lines;
+        }
+
+        Box searchBox = client.player.getBoundingBox().expand(8.0);
+        List<DisplayEntity.ItemDisplayEntity> nearby = client.world.getEntitiesByClass(
+                DisplayEntity.ItemDisplayEntity.class, searchBox, e -> true
+        );
+        lines.add("§6=== Nearby ItemDisplays (r=8): " + nearby.size() + " ===");
+
+        int printed = 0;
+        for (DisplayEntity.ItemDisplayEntity display : nearby) {
+            var d = display.getData();
+            if (d == null || d.itemStack().isEmpty()) continue;
+            String itemPath = Registries.ITEM.getId(d.itemStack().getItem()).getPath();
+            ResolvedItemModel resolved = getOrResolveModel(d.itemStack(), d.itemTransform());
+
+            String firstSprite = "none";
+            boolean spriteExtOk = false;
+            boolean spriteSemi = false;
+            if (resolved.layers.length > 0 && resolved.layers[0].quads.length > 0) {
+                BakedQuad q0 = resolved.layers[0].quads[0];
+                //? if >=1.21.8 {
+                Sprite sp = q0.sprite();
+                //?} else {
+                /*Sprite sp = q0.getSprite();
+                *///?}
+                if (sp != null && sp.getContents() != null) {
+                    firstSprite = sp.getContents().getId().toString();
+                    spriteExtOk = sp.getContents() instanceof despairscent.skyblockm.tweaks.mixininner.ISpriteContentsExt;
+                    spriteSemi = SpriteTranslucencyCache.isTranslucent(sp);
+                }
+            }
+
+            Box b = getCachedBox(display);
+            double maxDim = b != null ? Math.max(b.maxX - b.minX, Math.max(b.maxY - b.minY, b.maxZ - b.minZ)) : 0.0;
+            boolean interesting = "paper".equals(itemPath)
+                    || firstSprite.contains("completed")
+                    || firstSprite.contains("reactor")
+                    || resolved.hasTranslucentQuads
+                    || maxDim > 1.2;
+
+            if (!interesting) continue;
+
+            EntityState st = ENTITY_STATES.get(display.getId());
+            boolean bakedFlag = display instanceof IBakedDisplay bd && bd.skyblockm$isBaked();
+            boolean pendingFlag = display instanceof IBakedDisplay bd && bd.skyblockm$isPendingBake();
+            BlockPos anchor = ENTITY_ID_TO_POS.get(display.getId());
+            String layerStr = (resolved.layers.length > 0 && resolved.layers[0].layerIds.length > 0)
+                    ? String.valueOf(resolved.layers[0].layerIds[0]) : "?";
+
+            lines.add(String.format(
+                    "§e#%d §f%s §7sp=§b%s §7ext=%s semi=%s hasTr=%s layer=%s size=%.2f baked=%s pend=%s anc=%s rsn=%s",
+                    display.getId(), itemPath, firstSprite, spriteExtOk, spriteSemi,
+                    resolved.hasTranslucentQuads, layerStr, maxDim, bakedFlag, pendingFlag,
+                    anchor != null ? anchor.toShortString() : "null",
+                    st != null ? reasonName(st.rejectReason) : "none"
+            ));
+            printed++;
+            if (printed >= 10) {
+                lines.add("§8...показаны первые 10 подходящих сущностей");
+                break;
+            }
+        }
+        if (printed == 0) {
+            lines.add("§7В радиусе 8 блоков не найдено мультиблоков/полупрозрачных/paper ItemDisplay.");
+        }
         return lines;
     }
 }

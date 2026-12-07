@@ -59,6 +59,10 @@ public final class PreBakedQuad {
         }
 
         public void addQuad(BakedQuad quad, Matrix4f matrix, boolean flipWinding, byte layerId, int tintColor) {
+            addQuad(quad, matrix, flipWinding, layerId, tintColor, 0.0f);
+        }
+
+        public void addQuad(BakedQuad quad, Matrix4f matrix, boolean flipWinding, byte layerId, int tintColor, float normalOffset) {
             if (quad == null || matrix == null) return;
 
             float sx0, sy0, sz0;
@@ -134,6 +138,16 @@ public final class PreBakedQuad {
                 if (Float.isFinite(nx) && Float.isFinite(ny) && Float.isFinite(nz)) {
                     hasNormal = true;
                 }
+            }
+
+            if (normalOffset != 0.0f && hasNormal) {
+                float ox = nx * normalOffset;
+                float oy = ny * normalOffset;
+                float oz = nz * normalOffset;
+                tx0 += ox; ty0 += oy; tz0 += oz;
+                tx1 += ox; ty1 += oy; tz1 += oz;
+                tx2 += ox; ty2 += oy; tz2 += oz;
+                tx3 += ox; ty3 += oy; tz3 += oz;
             }
 
             int finalTint = tintColor;

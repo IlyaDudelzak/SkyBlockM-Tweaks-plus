@@ -30,6 +30,7 @@ public class UpdatePromptScreen extends Screen {
     private long downloadedBytes = 0;
     private long totalBytes = 0;
     private String errorMessage = "";
+    private String hotwirePromptNotice = "";
 
     private ButtonWidget btnDownload;
     private ButtonWidget btnOpenGitHub;
@@ -151,6 +152,13 @@ public class UpdatePromptScreen extends Screen {
     }
 
     private void startDownload() {
+        if (hotwireAvailable && HotwireCompat.needsOpeningPrompt()) {
+            if (HotwireCompat.showOpeningPrompt()) {
+                this.hotwirePromptNotice = "Примите окно Hotwire, затем нажмите «Обновить без перезапуска» ещё раз";
+                return;
+            }
+        }
+        this.hotwirePromptNotice = "";
         state = State.DOWNLOADING;
         updateButtonVisibility();
 
@@ -265,7 +273,10 @@ public class UpdatePromptScreen extends Screen {
             }
 
             if (hotwireAvailable) {
-                context.drawText(this.textRenderer, Text.literal("§b⚡ Hotwire активен — обновление без перезапуска и выхода"), boxLeft + 20, boxTop + boxHeight - 86, 0xFF55FFFF, false);
+                String hwLine = !hotwirePromptNotice.isEmpty()
+                        ? "§e" + this.textRenderer.trimToWidth(hotwirePromptNotice, boxWidth - 40)
+                        : "§b⚡ Hotwire активен — обновление без перезапуска и выхода";
+                context.drawText(this.textRenderer, Text.literal(hwLine), boxLeft + 20, boxTop + boxHeight - 86, 0xFF55FFFF, false);
             }
             if (update.assetSize > 0) {
                 float sizeMb = (float) update.assetSize / (1024 * 1024);

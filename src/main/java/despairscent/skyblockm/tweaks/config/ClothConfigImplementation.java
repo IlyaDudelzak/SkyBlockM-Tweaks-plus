@@ -43,19 +43,17 @@ public class ClothConfigImplementation {
                 .setSaveConsumer(value -> CONFIG.itemDisplayBaking.mode = value)
                 .build());
 
-        bakingCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayBaking.asyncBaking"), CONFIG.itemDisplayBaking.asyncBaking)
-                .setTooltip(i18n("config.itemDisplayBaking.asyncBaking.tooltip"))
-                .setDefaultValue(Config.DEFAULT.itemDisplayBaking.asyncBaking)
-                .setSaveConsumer(value -> CONFIG.itemDisplayBaking.asyncBaking = value)
-                .build());
-
-        bakingCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayBaking.bakeTranslucent"), CONFIG.itemDisplayBaking.bakeTranslucent)
-                .setTooltip(i18n("config.itemDisplayBaking.bakeTranslucent.tooltip"))
-                .setDefaultValue(Config.DEFAULT.itemDisplayBaking.bakeTranslucent)
-                .setSaveConsumer(value -> CONFIG.itemDisplayBaking.bakeTranslucent = value)
-                .build());
-
         bakingCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
+                builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayBaking.asyncBaking"), CONFIG.itemDisplayBaking.asyncBaking)
+                        .setTooltip(i18n("config.itemDisplayBaking.asyncBaking.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.itemDisplayBaking.asyncBaking)
+                        .setSaveConsumer(value -> CONFIG.itemDisplayBaking.asyncBaking = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayBaking.bakeTranslucent"), CONFIG.itemDisplayBaking.bakeTranslucent)
+                        .setTooltip(i18n("config.itemDisplayBaking.bakeTranslucent.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.itemDisplayBaking.bakeTranslucent)
+                        .setSaveConsumer(value -> CONFIG.itemDisplayBaking.bakeTranslucent = value)
+                        .build(),
                 builder.entryBuilder().startDoubleField(i18n("config.itemDisplayBaking.maxBakeSize"), CONFIG.itemDisplayBaking.maxBakeSize)
                         .setTooltip(i18n("config.itemDisplayBaking.maxBakeSize.tooltip"))
                         .setDefaultValue(Config.DEFAULT.itemDisplayBaking.maxBakeSize)

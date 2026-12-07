@@ -21,6 +21,11 @@ public class ModLoader implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        net.minecraft.client.MinecraftClient currentClient = net.minecraft.client.MinecraftClient.getInstance();
+        if (currentClient != null) {
+            despairscent.skyblockm.tweaks.ModUtils.CLIENT = currentClient;
+        }
+
         CONFIG = Config.load();
         CONFIG.save();
 
@@ -40,6 +45,13 @@ public class ModLoader implements ClientModInitializer {
             dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_baking_stats")
                 .executes(ctx -> {
                     for (String line : ItemDisplayBakingManager.buildDiagnosticsReport()) {
+                        ctx.getSource().sendFeedback(net.minecraft.text.Text.literal(line));
+                    }
+                    return 1;
+                }));
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_baking_inspect")
+                .executes(ctx -> {
+                    for (String line : ItemDisplayBakingManager.buildInspectNearbyReport()) {
                         ctx.getSource().sendFeedback(net.minecraft.text.Text.literal(line));
                     }
                     return 1;
@@ -89,6 +101,11 @@ public class ModLoader implements ClientModInitializer {
             SkyBlockPackManager.onServerDisconnect();
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerDisconnect();
         });
+
+        // If reloaded live via Hotwire after game startup, CLIENT_STARTED has already fired
+        if (currentClient != null && currentClient.getWindow() != null) {
+            despairscent.skyblockm.tweaks.features.updater.UpdateChecker.startPeriodicCheck();
+        }
     }
 
 }

@@ -24,8 +24,20 @@ public class SpriteContentsMixin implements ISpriteContentsExt {
     @Unique
     private boolean skyblockm$checked = false;
 
-    @Inject(method = "<init>", at = @At("RETURN"))
+    //? if >=1.21.11 {
+    @Inject(
+            method = "<init>(Lnet/minecraft/util/Identifier;Lnet/minecraft/client/texture/SpriteDimensions;Lnet/minecraft/client/texture/NativeImage;Ljava/util/Optional;Ljava/util/List;Ljava/util/Optional;)V",
+            at = @At("RETURN")
+    )
+    //?} else {
+    /*@Inject(method = "<init>", at = @At("RETURN"))
+    *///?}
     private void onInit(CallbackInfo ci) {
+        skyblockm$scanImage();
+    }
+
+    @Unique
+    private void skyblockm$scanImage() {
         if (this.skyblockm$checked) return;
         this.skyblockm$checked = true;
         try {
@@ -48,6 +60,9 @@ public class SpriteContentsMixin implements ISpriteContentsExt {
 
     @Override
     public boolean skyblockm$isSemiTransparent() {
+        if (!this.skyblockm$checked) {
+            skyblockm$scanImage();
+        }
         return this.skyblockm$semiTransparent;
     }
 }
