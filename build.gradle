@@ -52,6 +52,68 @@ loom {
 	}
 }
 
+def flattenHotwireJar(File sourceJar, String mcVersion, File outJar) {
+	if (outJar.exists() && outJar.lastModified() >= sourceJar.lastModified()) {
+		return outJar
+	}
+	boolean flattened = false
+	outJar.parentFile.mkdirs()
+	def tmpJar = new File(outJar.parentFile, "${outJar.name}.tmp")
+	def seen = new HashSet<String>()
+	new java.util.zip.ZipFile(sourceJar).withCloseable { outerZip ->
+		def coreEntry = outerZip.getEntry("META-INF/jars/hotwire-core.jar")
+		if (coreEntry != null) {
+			def gameEntry = outerZip.getEntry("META-INF/jars/hotwire-game-${mcVersion}.jar")
+			new java.util.zip.ZipOutputStream(new FileOutputStream(tmpJar)).withCloseable { zos ->
+				def copyEntry = { String name, InputStream input ->
+					if (!seen.add(name)) return
+					zos.putNextEntry(new java.util.zip.ZipEntry(name))
+					if (input != null) {
+						input.transferTo(zos)
+					}
+					zos.closeEntry()
+				}
+				outerZip.entries().each { entry ->
+					if (entry.isDirectory() || entry.name.startsWith("META-INF/jars/")) return
+					if (entry.name == "META-INF/MANIFEST.MF") {
+						outerZip.getInputStream(entry).withCloseable { input ->
+							def manifest = new java.util.jar.Manifest(input)
+							if (!manifest.mainAttributes.containsKey(new java.util.jar.Attributes.Name("Fabric-Loom-Mixin-Remap-Type"))) {
+								manifest.mainAttributes.putValue("Fabric-Loom-Mixin-Remap-Type", "static")
+							}
+							def baos = new ByteArrayOutputStream()
+							manifest.write(baos)
+							copyEntry(entry.name, new ByteArrayInputStream(baos.toByteArray()))
+						}
+						return
+					}
+					outerZip.getInputStream(entry).withCloseable { copyEntry(entry.name, it) }
+				}
+				[coreEntry, gameEntry].findAll { it != null }.each { nestedEntry ->
+					outerZip.getInputStream(nestedEntry).withCloseable { nestedBytes ->
+						new java.util.zip.ZipInputStream(nestedBytes).withCloseable { zis ->
+							def sub
+							while ((sub = zis.nextEntry) != null) {
+								if (sub.isDirectory()) continue
+								if (sub.name == "META-INF/MANIFEST.MF" || sub.name == "fabric.mod.json") continue
+								copyEntry(sub.name, zis)
+							}
+						}
+					}
+				}
+			}
+			flattened = true
+		}
+	}
+	if (!flattened) {
+		tmpJar.delete()
+		return sourceJar
+	}
+	java.nio.file.Files.move(tmpJar.toPath(), outJar.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+	outJar.setLastModified(sourceJar.lastModified())
+	return outJar
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
 	mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
@@ -65,9 +127,20 @@ dependencies {
 	modImplementation "com.terraformersmc:modmenu:${modmenu_version}"
 
 	if (project.hasProperty("hotwire_version") && !project.property("hotwire_version").toString().isEmpty()) {
-		modLocalRuntime("maven.modrinth:irenehotwire:${project.property('hotwire_version')}") {
-			exclude(group: "net.fabricmc.fabric-api")
-		}
+		// Hotwire ships as a multi-version Jar-in-Jar archive (hotwire-core + hotwire-game-<mc>).
+		// Fabric Loom strips nested "jars" during modLocalRuntime remapping without remapping them,
+		// so flatten core + matching MC jar first so Loom remaps all Hotwire classes and mixins.
+		def hotwireVer = project.property("hotwire_version").toString()
+		def hotwireRaw = configurations.detachedConfiguration(
+			dependencies.create("maven.modrinth:irenehotwire:${hotwireVer}")
+		)
+		hotwireRaw.transitive = false
+		def flatHotwireJar = flattenHotwireJar(
+			hotwireRaw.singleFile,
+			project.minecraft_version.toString(),
+			project.file(".gradle/hotwire-flat/hotwire-${hotwireVer}-mc${minecraft_version}.jar")
+		)
+		modLocalRuntime(files(flatHotwireJar))
 	}
 	if (project.hasProperty("ias_version") && !project.property("ias_version").toString().isEmpty()) {
 		modLocalRuntime("maven.modrinth:in-game-account-switcher:${project.property('ias_version')}") {
