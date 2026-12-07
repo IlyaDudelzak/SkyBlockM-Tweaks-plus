@@ -89,6 +89,7 @@ public class ItemDisplayBakingManager {
     public static final byte REASON_TRANSLUCENT_DISABLED = 4;
     public static final byte REASON_SPECIAL_OR_EMPTY_MODEL = 5;
     public static final byte REASON_TOO_LARGE = 6;
+    public static final byte REASON_TRANSLUCENT_MULTIBLOCK = 7;
 
     //? if <1.21.8 {
     /*private static final Direction[] ALL_DIRECTIONS = new Direction[]{
@@ -711,6 +712,11 @@ public class ItemDisplayBakingManager {
         double sizeZ = worldBox.maxZ - worldBox.minZ;
         if (sizeX > snap.maxBakeSize || sizeY > snap.maxBakeSize || sizeZ > snap.maxBakeSize) {
             return new BakeResult(snap, false, REASON_TOO_LARGE, null, worldBox);
+        }
+        // Semi-transparent multiblock overlays (e.g. nuclear_reactor/completed wrapping solid casings by ~0.001px)
+        // get occluded by chunk vertex quantization / depth test when baked; keep them dynamic while 1x1 cables stay baked.
+        if (resolved.hasTranslucentQuads && (sizeX > 1.05 || sizeY > 1.05 || sizeZ > 1.05)) {
+            return new BakeResult(snap, false, REASON_TRANSLUCENT_MULTIBLOCK, null, worldBox);
         }
 
         float rx = (float) (snap.x - snap.anchorPos.getX());
@@ -1497,6 +1503,7 @@ public class ItemDisplayBakingManager {
             case REASON_TRANSLUCENT_DISABLED -> "translucent_disabled";
             case REASON_SPECIAL_OR_EMPTY_MODEL -> "special_or_empty_model";
             case REASON_TOO_LARGE -> "too_large";
+            case REASON_TRANSLUCENT_MULTIBLOCK -> "translucent_multiblock";
             default -> "other";
         };
     }
