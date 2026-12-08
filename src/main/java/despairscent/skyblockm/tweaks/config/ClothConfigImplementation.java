@@ -315,6 +315,12 @@ public class ClothConfigImplementation {
                 .setSaveConsumer(value -> CONFIG.storageTargetingFix.enabled = value)
                 .build());
 
+        gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.wrenchCooldownBypass"), CONFIG.wrenchCooldownBypass.enabled)
+                .setTooltip(i18n("config.wrenchCooldownBypass.tooltip"))
+                .setDefaultValue(Config.DEFAULT.wrenchCooldownBypass.enabled)
+                .setSaveConsumer(value -> CONFIG.wrenchCooldownBypass.enabled = value)
+                .build());
+
         gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.inventoryDesyncFix"), CONFIG.inventoryDesyncFix.enabled)
                 .setTooltip(i18n("config.inventoryDesyncFix.tooltip"))
                 .setDefaultValue(Config.DEFAULT.inventoryDesyncFix.enabled)

@@ -13,6 +13,8 @@
   "skyblockm-tweaks.config.itemDisplayBaking.mode.batched": "Batched (Cooldowns)",
   "skyblockm-tweaks.config.storageTargetingFix": "Storage Targeting Fix",
   "skyblockm-tweaks.config.storageTargetingFix.tooltip": "In some cases, clicks fail without this fix (e.g. while holding a wrench)",
+  "skyblockm-tweaks.config.wrenchCooldownBypass": "Wrench Cooldown Bypass",
+  "skyblockm-tweaks.config.wrenchCooldownBypass.tooltip": "Disables client-side item cooldown and block-breaking delay (Shift+LMB) for Wrench (iron hoe), Advanced Wrench (diamond hoe), and Electric Wrench (wooden hoe)",
   "skyblockm-tweaks.config.moreTooltipInfo": "Extended Item Tooltip Info",
   "skyblockm-tweaks.config.moreTooltipInfo.tooltip": "Popup tooltip shown above the hotbar when switching slots",
   "skyblockm-tweaks.config.moreTooltipInfo.storage": "Item Storage",

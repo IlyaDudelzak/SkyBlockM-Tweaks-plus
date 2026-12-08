@@ -77,6 +77,7 @@ public class Config {
     public BackendApiConfig backendApi = new BackendApiConfig();
     public NuclearCalculatorConfig nuclearCalculator = new NuclearCalculatorConfig();
     public UpdaterConfig updater = new UpdaterConfig();
+    public WrenchCooldownBypassConfig wrenchCooldownBypass = new WrenchCooldownBypassConfig();
 
     public boolean firstLaunchServersAdded = false;
 
@@ -268,6 +269,10 @@ public class Config {
         public String lastNightlyTimestamp = "";
     }
 
+    public static class WrenchCooldownBypassConfig {
+        public boolean enabled = true;
+    }
+
     public static Config load() {
         try (FileReader reader = new FileReader(FabricLoader.getInstance().getConfigDir().resolve(FILENAME).toFile())) {
             Config config = GSON.fromJson(reader, Config.class);
@@ -349,6 +354,9 @@ public class Config {
                 config.updater = new UpdaterConfig();
             } else if (config.updater.channel == null || !config.updater.channelUserSelected) {
                 config.updater.channel = despairscent.skyblockm.tweaks.features.updater.UpdateChecker.getBuiltUpdateChannel();
+            }
+            if (config.wrenchCooldownBypass == null) {
+                config.wrenchCooldownBypass = new WrenchCooldownBypassConfig();
             }
 
             return config;

@@ -13,6 +13,8 @@
   "skyblockm-tweaks.config.itemDisplayBaking.mode.batched": "Пакетний (З кулдаунами)",
   "skyblockm-tweaks.config.storageTargetingFix": "Виправлення наведення на сховище",
   "skyblockm-tweaks.config.storageTargetingFix.tooltip": "У деяких випадках без виправлення кліки не проходять (наприклад, з ключем у руці)",
+  "skyblockm-tweaks.config.wrenchCooldownBypass": "Обхід кулдауну гайкового ключа",
+  "skyblockm-tweaks.config.wrenchCooldownBypass.tooltip": "Вимикає клієнтський кулдаун і затримку ламання (Shift+ЛКМ) для гайкового ключа (залізна мотика), покращеного (діамантова мотика) та електричного (дерев'яна мотика)",
   "skyblockm-tweaks.config.moreTooltipInfo": "Подробиці у спливаючій підказці предмета",
   "skyblockm-tweaks.config.moreTooltipInfo.tooltip": "Спливаюча підказка — та, що з'являється при зміні слота в хотбарі",
   "skyblockm-tweaks.config.moreTooltipInfo.storage": "Сховище",

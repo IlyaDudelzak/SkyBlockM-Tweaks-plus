@@ -13,6 +13,8 @@
   "skyblockm-tweaks.config.itemDisplayBaking.mode.batched": "Пакетный (С кулдаунами)",
   "skyblockm-tweaks.config.storageTargetingFix": "Исправление наведения на хранилище",
   "skyblockm-tweaks.config.storageTargetingFix.tooltip": "В некоторых случаях, без исправления, клики не проходят (например с ключом в руке)",
+  "skyblockm-tweaks.config.wrenchCooldownBypass": "Обход кулдауна гаечного ключа",
+  "skyblockm-tweaks.config.wrenchCooldownBypass.tooltip": "Отключает клиентский кулдаун и задержку ломания (Shift+ЛКМ) для гаечного ключа (железная мотыга), улучшенного (алмазная мотыга) и электрического (деревянная мотыга)",
   "skyblockm-tweaks.config.moreTooltipInfo": "Подробности во всплывающей подсказке предмета",
   "skyblockm-tweaks.config.moreTooltipInfo.tooltip": "Всплывающая подсказка - та, что появляется при смене слота в хотбара",
   "skyblockm-tweaks.config.moreTooltipInfo.storage": "Хранилище",
