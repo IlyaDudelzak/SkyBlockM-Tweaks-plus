@@ -95,7 +95,8 @@ public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
 
     @Inject(method = "tickEntity", at = @At("HEAD"), cancellable = true)
     private void onTickEntity(Entity entity, CallbackInfo ci) {
-        if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled && entity instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+        if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
+                && entity instanceof IBakedDisplay baked && baked.skyblockm$isBaked() && !baked.skyblockm$isPendingBake()) {
             ci.cancel();
         }
     }

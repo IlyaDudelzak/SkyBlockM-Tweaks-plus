@@ -38,7 +38,7 @@ public class ClientEntityHandlerMixin {
     @Inject(method = "startTicking(Lnet/minecraft/entity/Entity;)V", at = @At("HEAD"), cancellable = true)
     private void onStartTicking(Entity entity, CallbackInfo ci) {
         if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
-                && entity instanceof IBakedDisplay baked && baked.skyblockm$isBaked()) {
+                && entity instanceof IBakedDisplay baked && baked.skyblockm$isBaked() && !baked.skyblockm$isPendingBake()) {
             ci.cancel();
         }
     }

@@ -1026,8 +1026,11 @@ public class ItemDisplayBakingManager {
 
         EntityState state = ENTITY_STATES.get(result.entityId);
         if (state == null
+                || state.status != STATE_PENDING
                 || state.generation != result.generation
                 || !Objects.equals(state.entityPos, result.entityPos)
+                || state.x != result.x || state.y != result.y || state.z != result.z
+                || state.yaw != result.yaw || state.pitch != result.pitch
                 || state.renderState != result.sourceRenderState
                 || state.data != result.sourceData) {
             return;
@@ -1203,9 +1206,32 @@ public class ItemDisplayBakingManager {
     }
 
     public static void onEntityDataChanged(DisplayEntity.ItemDisplayEntity display) {
-        if (display != null) {
-            ENTITY_STATES.remove(display.getId());
-            updateEntity(display);
+        if (display == null) return;
+        int id = display.getId();
+        WORKER.cancel(id);
+        ENTITY_STATES.remove(id);
+        BOX_CACHE.remove(id);
+        if (display instanceof IBakedDisplay baked && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake())) {
+            // Wake the entity up for one native DisplayEntity.tick() so vanilla refreshes BOTH
+            // renderProperties (transformation/rotation/scale) and data (ItemStack) after the full
+            // packet finishes applying, without flickering or removing existing baked geometry yet.
+            baked.skyblockm$setPendingBake(true);
+            PENDING_TICK_SUPPRESS.offer(id);
+        }
+    }
+
+    public static void onEntityTransformChanged(DisplayEntity.ItemDisplayEntity display) {
+        if (display == null) return;
+        int id = display.getId();
+        EntityState state = ENTITY_STATES.get(id);
+        if (state != null) {
+            if (Math.abs(MathHelper.wrapDegrees(state.yaw - display.getYaw())) <= 0.05f
+                    && Math.abs(MathHelper.wrapDegrees(state.pitch - display.getPitch())) <= 0.05f) {
+                return;
+            }
+            onEntityDataChanged(display);
+        } else if (display instanceof IBakedDisplay baked && (baked.skyblockm$isBaked() || baked.skyblockm$isPendingBake())) {
+            onEntityDataChanged(display);
         }
     }
 
@@ -1333,7 +1359,8 @@ public class ItemDisplayBakingManager {
             while ((entityId = PENDING_TICK_SUPPRESS.poll()) != null) {
                 Entity entity = client.world.getEntityById(entityId);
                 if (entity instanceof IBakedDisplay baked) {
-                    setTickSuppressedNow(client.world, entity, baked.skyblockm$isBaked());
+                    boolean suppress = baked.skyblockm$isBaked() && !baked.skyblockm$isPendingBake();
+                    setTickSuppressedNow(client.world, entity, suppress);
                 }
             }
         }
