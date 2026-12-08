@@ -51,6 +51,10 @@ public final class AsyncBakingWorker<S, R> {
         return latestSnapshots.containsKey(entityId);
     }
 
+    public boolean hasPendingWork() {
+        return !latestSnapshots.isEmpty() || !pendingIds.isEmpty();
+    }
+
     public int drainCompleted(long maxNanosBudget, Consumer<R> consumer) {
         if (completedResults.isEmpty()) return 0;
         long deadline = System.nanoTime() + maxNanosBudget;

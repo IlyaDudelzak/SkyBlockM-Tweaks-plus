@@ -52,11 +52,18 @@ jobs:
             BUILD_NUM=$(git rev-list --count HEAD)
           fi
           FULL_VERSION="${VERSION}+build.${BUILD_NUM}"
+          COMMIT_TITLE=$(git log -1 --pretty=%s)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "build_number=$BUILD_NUM" >> $GITHUB_OUTPUT
           echo "full_version=$FULL_VERSION" >> $GITHUB_OUTPUT
+          {
+            echo "commit_title<<EOF_COMMIT_TITLE"
+            echo "$COMMIT_TITLE"
+            echo "EOF_COMMIT_TITLE"
+          } >> "$GITHUB_OUTPUT"
           echo "Build number: $BUILD_NUM"
           echo "Full version: $FULL_VERSION"
+          echo "Commit title: $COMMIT_TITLE"
 
       - name: Build all versions with Stonecutter
         run: ./gradlew build -x test -Pbuild_number=${{ steps.build_info.outputs.build_number }} -Pbuild_channel=NIGHTLY
@@ -80,8 +87,9 @@ jobs:
           make_latest: false
           files: versions/*/build/libs/skyblockm-tweaks-plus-*.jar
           body: |
-            ### 🧪 SkyBlockM Tweaks+ Nightly Build
-            Автоматическая тестовая сборка из ветки `dev`.
+            ### ${{ steps.build_info.outputs.commit_title }}
+
+            🧪 **SkyBlockM Tweaks+ Nightly Build** — автоматическая тестовая сборка из ветки `dev`.
 
             - **Версия мода**: `v${{ steps.build_info.outputs.full_version }}`
             - **Номер сборки**: `${{ steps.build_info.outputs.build_number }}`

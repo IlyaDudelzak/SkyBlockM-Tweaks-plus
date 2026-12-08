@@ -69,6 +69,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
@@ -76,6 +77,8 @@ public class ItemDisplayBakingManager {
 
     private static final int MAX_MODEL_CACHE_SIZE = 4096;
     private static final long COMMIT_BUDGET_NANOS = 1_500_000L; // 1.5 ms per tick max on main thread
+    private static final int MAX_SYNC_BAKES_PER_TICK = 8;
+    private static final long PREVIEW_TTL_MS = 1500L;
 
     private static final byte STATE_PENDING = 1;
     private static final byte STATE_BAKED = 2;
@@ -375,6 +378,9 @@ public class ItemDisplayBakingManager {
     private static final ConcurrentHashMap<Long, Long> PENDING_SECTION_REBUILDS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Long> SECTION_LAST_REBUILD = new ConcurrentHashMap<>();
     private static final ConcurrentLinkedQueue<Integer> PENDING_TICK_SUPPRESS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentHashMap<BlockPos, Long> PREVIEW_EXPIRATIONS = new ConcurrentHashMap<>();
+    private static final AtomicInteger NEXT_PREVIEW_ID = new AtomicInteger(-1);
+    private static int SYNC_BAKES_THIS_TICK = 0;
     private static long LAST_PLAYER_CHUNK_REBUILD = 0L;
     private static boolean LAST_ENABLED_STATE = true;
     private static boolean LAST_BAKE_TRANSLUCENT_STATE = true;
@@ -814,14 +820,50 @@ public class ItemDisplayBakingManager {
 
     /**
      * Inserts or replaces newInfo at anchorPos.
+     * Strips any client-side placement preview entries (entityId < 0) at anchorPos.
      * Returns true if geometry actually changed (needs chunk rebuild), false if identical visual already present.
      */
     private static boolean upsertStaticDisplay(BlockPos anchorPos, BakedEntityInfo newInfo) {
+        PREVIEW_EXPIRATIONS.remove(anchorPos);
         boolean[] changed = new boolean[]{true};
         STATIC_DISPLAYS.compute(anchorPos, (k, arr) -> {
             if (arr == null || arr.length == 0) {
                 return new BakedEntityInfo[]{newInfo};
             }
+            // Strip any temporary placement previews (entityId < 0)
+            boolean hadPreview = false;
+            BakedEntityInfo singlePreview = null;
+            int realCount = 0;
+            for (int i = 0; i < arr.length; i++) {
+                if (arr[i].entityId < 0) {
+                    hadPreview = true;
+                    singlePreview = arr[i];
+                } else {
+                    realCount++;
+                }
+            }
+            if (hadPreview) {
+                if (realCount == 0 && arr.length == 1 && singlePreview != null && singlePreview.hasSameVisual(newInfo)) {
+                    changed[0] = false;
+                }
+                BakedEntityInfo[] cleaned = new BakedEntityInfo[realCount + 1];
+                int dst = 0;
+                boolean replacedExisting = false;
+                for (int i = 0; i < arr.length; i++) {
+                    if (arr[i].entityId < 0) continue;
+                    if (arr[i].entityId == newInfo.entityId) {
+                        cleaned[dst++] = newInfo;
+                        replacedExisting = true;
+                    } else {
+                        cleaned[dst++] = arr[i];
+                    }
+                }
+                if (!replacedExisting) {
+                    cleaned[dst++] = newInfo;
+                }
+                return dst == cleaned.length ? cleaned : Arrays.copyOf(cleaned, dst);
+            }
+
             for (int i = 0; i < arr.length; i++) {
                 if (arr[i].entityId == newInfo.entityId) {
                     if (arr[i].hasSameVisual(newInfo)) {
@@ -838,6 +880,154 @@ public class ItemDisplayBakingManager {
             return grown;
         });
         return changed[0];
+    }
+
+    private static boolean hasCustomBarrierModel(ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !stack.isOf(Items.BARRIER)) {
+            return false;
+        }
+        //? if >=1.21.1 {
+        return !stack.getComponentChanges().isEmpty();
+        //?} else {
+        /*return stack.hasNbt() && stack.getNbt() != null && stack.getNbt().contains("CustomModelData");
+        *///?}
+    }
+
+    /**
+     * Immediately bakes a temporary client-side preview at pos when the player places a custom
+     * minecraft:barrier block item, giving 0-frame placement feedback while waiting for the server
+     * to spawn the authoritative ItemDisplayEntity.
+     */
+    public static void onClientBarrierPlaced(World world, BlockPos pos, ItemStack stack) {
+        if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
+            return;
+        }
+        if (world == null || pos == null || !hasCustomBarrierModel(stack)) {
+            return;
+        }
+        BlockPos immutablePos = pos.toImmutable();
+        BakedEntityInfo[] existing = STATIC_DISPLAYS.get(immutablePos);
+        if (existing != null) {
+            for (BakedEntityInfo info : existing) {
+                if (info.entityId >= 0) {
+                    return; // Real server display already present here
+                }
+            }
+        }
+
+        //? if >=1.21.8 {
+        Object itemTransform = ItemDisplayContext.NONE;
+        //?} else {
+        /*Object itemTransform = ModelTransformationMode.NONE;
+        *///?}
+
+        ResolvedItemModel resolved = getOrResolveModel(stack, itemTransform);
+        if (!resolved.bakeableModel || resolved.layers.length == 0) {
+            return;
+        }
+        if (resolved.hasTranslucentQuads && !CONFIG.itemDisplayBaking.bakeTranslucent) {
+            return;
+        }
+
+        Box rawBounds = resolved.rawBounds;
+        if (rawBounds != null) {
+            double sx = rawBounds.maxX - rawBounds.minX;
+            double sy = rawBounds.maxY - rawBounds.minY;
+            double sz = rawBounds.maxZ - rawBounds.minZ;
+            if (sx > 1.5 || sy > 1.5 || sz > 1.5) {
+                return;
+            }
+        }
+
+        MatrixStack boundsMs = new MatrixStack();
+        boundsMs.multiply(RotationAxis.POSITIVE_Y.rotation((float) Math.PI));
+        //? if <1.21.8 {
+        /*BakedModel itemModel = resolved.layers[0].itemModel;
+        if (itemModel != null) {
+            itemModel.getTransformation().getTransformation(ModelTransformationMode.NONE).apply(false, boundsMs);
+        }
+        boundsMs.translate(-0.5f, -0.5f, -0.5f);
+        *///?}
+        Matrix4f baseMatrix = new Matrix4f().translation(0.5f, 0.5f, 0.5f).mul(boundsMs.peek().getPositionMatrix());
+
+        int totalQuads = 0;
+        for (ResolvedLayer layer : resolved.layers) {
+            totalQuads += layer.quads.length;
+        }
+        PreBakedQuad.Builder builder = new PreBakedQuad.Builder(totalQuads);
+
+        //? if >=1.21.8 {
+        for (ResolvedLayer layer : resolved.layers) {
+            Matrix4f layerMatrix;
+            if (layer.transform != null) {
+                MatrixStack layerMs = new MatrixStack();
+                layerMs.multiplyPositionMatrix(baseMatrix);
+                layer.transform.apply(layer.leftHand, layerMs.peek());
+                layerMatrix = layerMs.peek().getPositionMatrix();
+            } else {
+                layerMatrix = baseMatrix;
+            }
+            boolean flipWinding = layerMatrix.determinant() < 0.0f;
+            for (int i = 0; i < layer.quads.length; i++) {
+                builder.addQuad(layer.quads[i], layerMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i], 0.0f);
+            }
+        }
+        //?} else {
+        /*boolean flipWinding = baseMatrix.determinant() < 0.0f;
+        ResolvedLayer layer = resolved.layers[0];
+        for (int i = 0; i < layer.quads.length; i++) {
+            builder.addQuad(layer.quads[i], baseMatrix, flipWinding, layer.layerIds[i], layer.tintColors[i], 0.0f);
+        }
+        *///?}
+
+        PreBakedQuad.PackedQuads packed = builder.build();
+        if (packed == null) {
+            return;
+        }
+
+        int previewId = NEXT_PREVIEW_ID.updateAndGet(v -> v <= -1_000_000_000 ? -1 : v - 1);
+        BakedEntityInfo previewInfo = new BakedEntityInfo(
+                previewId,
+                immutablePos,
+                resolved.canonicalKey,
+                packed,
+                0.0f,
+                0.0f,
+                immutablePos.getX() + 0.5,
+                immutablePos.getY() + 0.5,
+                immutablePos.getZ() + 0.5,
+                null
+        );
+
+        boolean[] inserted = new boolean[]{false};
+        STATIC_DISPLAYS.compute(immutablePos, (k, arr) -> {
+            if (arr != null) {
+                for (BakedEntityInfo info : arr) {
+                    if (info.entityId >= 0) {
+                        return arr;
+                    }
+                }
+            }
+            inserted[0] = true;
+            return new BakedEntityInfo[]{previewInfo};
+        });
+
+        if (inserted[0]) {
+            PREVIEW_EXPIRATIONS.put(immutablePos, System.currentTimeMillis() + PREVIEW_TTL_MS);
+            triggerImmediateSectionRebuild(MinecraftClient.getInstance(), world, immutablePos);
+        }
+    }
+
+    private static void triggerImmediateSectionRebuild(MinecraftClient client, World world, BlockPos pos) {
+        if (client != null && client.worldRenderer != null && world != null && client.worldRenderer.isRenderingReady(pos)) {
+            BlockState barrierState = Blocks.BARRIER.getDefaultState();
+            client.worldRenderer.updateBlock(world, pos, barrierState, barrierState, 8);
+            long sectionLong = ChunkSectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+            SECTION_LAST_REBUILD.put(sectionLong, System.currentTimeMillis());
+            PENDING_SECTION_REBUILDS.remove(sectionLong);
+        } else {
+            markSectionDirty(pos);
+        }
     }
 
     public static Box getCachedBox(DisplayEntity.ItemDisplayEntity display) {
@@ -1009,17 +1199,31 @@ public class ItemDisplayBakingManager {
                 CONFIG.itemDisplayBaking.bakeTranslucent
         );
 
-        if (CONFIG.itemDisplayBaking.asyncBaking) {
-            WORKER.enqueue(entityId, snapshot);
-        } else {
+        boolean fastSync = !CONFIG.itemDisplayBaking.asyncBaking;
+        if (!fastSync && !WORKER.hasPendingWork() && SYNC_BAKES_THIS_TICK < MAX_SYNC_BAKES_PER_TICK) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc != null && mc.player != null) {
+                double dx = x - mc.player.getX();
+                double dy = y - mc.player.getY();
+                double dz = z - mc.player.getZ();
+                if (dx * dx + dy * dy + dz * dz <= 144.0) {
+                    fastSync = true;
+                    SYNC_BAKES_THIS_TICK++;
+                }
+            }
+        }
+
+        if (fastSync) {
             BakeResult result = bakeSnapshot(snapshot);
             if (result != null) {
-                commitBakeResult(MinecraftClient.getInstance(), result, display, false);
+                commitBakeResult(MinecraftClient.getInstance(), result, display, false, true);
             }
+        } else {
+            WORKER.enqueue(entityId, snapshot);
         }
     }
 
-    private static void commitBakeResult(MinecraftClient client, BakeResult result, DisplayEntity.ItemDisplayEntity knownDisplay, boolean safeToMutateEntityList) {
+    private static void commitBakeResult(MinecraftClient client, BakeResult result, DisplayEntity.ItemDisplayEntity knownDisplay, boolean safeToMutateEntityList, boolean immediateRebuild) {
         if (result == null || result.generation != WORKER.getGeneration()) {
             return;
         }
@@ -1129,7 +1333,13 @@ public class ItemDisplayBakingManager {
             return;
         }
         PENDING_CULLED_ENTITIES.remove(result.entityId);
-        markSectionDirty(result.anchorPos);
+        boolean isClassic = CONFIG == null || CONFIG.itemDisplayBaking == null
+                || CONFIG.itemDisplayBaking.mode == ItemDisplayBakingConfig.BakingMode.CLASSIC;
+        if (immediateRebuild && isClassic) {
+            triggerImmediateSectionRebuild(client, world, result.anchorPos);
+        } else {
+            markSectionDirty(result.anchorPos);
+        }
     }
 
     private static void removeBakedGeometryOnly(int entityId, BlockPos fallbackPos, DisplayEntity.ItemDisplayEntity display, World world) {
@@ -1254,10 +1464,12 @@ public class ItemDisplayBakingManager {
             return;
         }
 
+        PREVIEW_EXPIRATIONS.remove(pos);
         BakedEntityInfo[] removed = STATIC_DISPLAYS.remove(pos);
         if (removed != null && removed.length > 0) {
             MinecraftClient client = MinecraftClient.getInstance();
             for (BakedEntityInfo info : removed) {
+                if (info.entityId < 0) continue;
                 WORKER.cancel(info.entityId);
                 ENTITY_ID_TO_POS.remove(info.entityId);
                 ENTITY_STATES.remove(info.entityId);
@@ -1353,6 +1565,8 @@ public class ItemDisplayBakingManager {
 
         if (!nowEnabled) return;
 
+        SYNC_BAKES_THIS_TICK = 0;
+
         // 1. Apply deferred entityList tick suppression/restoration safely OUTSIDE ClientWorld.tickEntities()
         if (!PENDING_TICK_SUPPRESS.isEmpty() && client.world != null) {
             Integer entityId;
@@ -1366,9 +1580,40 @@ public class ItemDisplayBakingManager {
         }
 
         // 2. Drain completed async baking results with a strict main-thread time budget
-        WORKER.drainCompleted(COMMIT_BUDGET_NANOS, result -> commitBakeResult(client, result, null, true));
+        WORKER.drainCompleted(COMMIT_BUDGET_NANOS, result -> commitBakeResult(client, result, null, true, false));
 
         long now = System.currentTimeMillis();
+
+        // 2b. Expire any client-side placement previews whose server ItemDisplayEntity never arrived
+        if (!PREVIEW_EXPIRATIONS.isEmpty()) {
+            var it = PREVIEW_EXPIRATIONS.entrySet().iterator();
+            while (it.hasNext()) {
+                var entry = it.next();
+                if (now >= entry.getValue()) {
+                    BlockPos pos = entry.getKey();
+                    it.remove();
+                    boolean[] removedPreview = new boolean[]{false};
+                    STATIC_DISPLAYS.computeIfPresent(pos, (k, arr) -> {
+                        int realCount = 0;
+                        for (BakedEntityInfo info : arr) {
+                            if (info.entityId >= 0) realCount++;
+                        }
+                        if (realCount == arr.length) return arr;
+                        removedPreview[0] = true;
+                        if (realCount == 0) return null;
+                        BakedEntityInfo[] cleaned = new BakedEntityInfo[realCount];
+                        int dst = 0;
+                        for (BakedEntityInfo info : arr) {
+                            if (info.entityId >= 0) cleaned[dst++] = info;
+                        }
+                        return cleaned;
+                    });
+                    if (removedPreview[0]) {
+                        markSectionDirty(pos);
+                    }
+                }
+            }
+        }
 
         // 3. Optional periodic rebuild of player's chunk
         if (CONFIG.itemDisplayBaking.playerChunkRebuildInterval > 0 && client.player != null && client.world != null) {
@@ -1504,6 +1749,8 @@ public class ItemDisplayBakingManager {
         PENDING_SECTION_REBUILDS.clear();
         SECTION_LAST_REBUILD.clear();
         PENDING_TICK_SUPPRESS.clear();
+        PREVIEW_EXPIRATIONS.clear();
+        SYNC_BAKES_THIS_TICK = 0;
         LAST_PLAYER_CHUNK_REBUILD = 0L;
         ModelBoundsCache.clear();
         SpriteTranslucencyCache.clear();
