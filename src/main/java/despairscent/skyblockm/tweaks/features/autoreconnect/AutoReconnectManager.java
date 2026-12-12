@@ -1,5 +1,6 @@
 package despairscent.skyblockm.tweaks.features.autoreconnect;
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.ias.IasCompat;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.DisconnectedScreen;
@@ -55,17 +56,27 @@ public class AutoReconnectManager {
         return lastConnectedServer;
     }
 
+    private static String resolveAutoLoginPassword() {
+        if (IasCompat.isIasLoaded()) {
+            return IasCompat.getAutoLoginPasswordForCurrentAccount();
+        }
+        return CONFIG != null && CONFIG.autoReconnect != null ? CONFIG.autoReconnect.password : null;
+    }
+
     public static void onChatMessage(String text) {
         if (text == null) return;
         if (CONFIG == null || CONFIG.autoReconnect == null) return;
 
         // Auto Login
-        if (CONFIG.autoReconnect.autoLogin && !hasLoggedIn && CONFIG.autoReconnect.password != null && !CONFIG.autoReconnect.password.trim().isEmpty()) {
-            String lower = text.toLowerCase();
-            // Server auth prompts don't contain player chat separator '⏵'
-            if (!text.contains("⏵") && (lower.contains("/login") || lower.contains("/l ") || lower.contains("авториз") || lower.contains("введите пароль") || lower.contains("войдите в игру"))) {
-                hasLoggedIn = true;
-                pendingLoginTicks = 10; // 0.5s delay
+        if (CONFIG.autoReconnect.autoLogin && !hasLoggedIn) {
+            String pwd = resolveAutoLoginPassword();
+            if (pwd != null && !pwd.trim().isEmpty()) {
+                String lower = text.toLowerCase();
+                // Server auth prompts don't contain player chat separator '⏵'
+                if (!text.contains("⏵") && (lower.contains("/login") || lower.contains("/l ") || lower.contains("авториз") || lower.contains("введите пароль") || lower.contains("войдите в игру"))) {
+                    hasLoggedIn = true;
+                    pendingLoginTicks = 10; // 0.5s delay
+                }
             }
         }
 
@@ -190,7 +201,7 @@ public class AutoReconnectManager {
             if (pendingLoginTicks > 0) {
                 pendingLoginTicks--;
                 if (pendingLoginTicks == 0) {
-                    String pwd = CONFIG.autoReconnect.password;
+                    String pwd = resolveAutoLoginPassword();
                     if (pwd != null) {
                         pwd = pwd.trim();
                         if (pwd.toLowerCase().startsWith("/login ")) {

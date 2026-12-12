@@ -143,6 +143,9 @@ dependencies {
 		modLocalRuntime(files(flatHotwireJar))
 	}
 	if (project.hasProperty("ias_version") && !project.property("ias_version").toString().isEmpty()) {
+		modCompileOnly("maven.modrinth:in-game-account-switcher:${project.property('ias_version')}") {
+			exclude(group: "net.fabricmc.fabric-api")
+		}
 		modLocalRuntime("maven.modrinth:in-game-account-switcher:${project.property('ias_version')}") {
 			exclude(group: "net.fabricmc.fabric-api")
 		}

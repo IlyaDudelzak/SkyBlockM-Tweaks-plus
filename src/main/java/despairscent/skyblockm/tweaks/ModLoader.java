@@ -99,6 +99,7 @@ public class ModLoader implements ClientModInitializer {
 
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             SkyBlockPackManager.onServerDisconnect();
+            despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.resetSessionState();
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerDisconnect();
         });
 

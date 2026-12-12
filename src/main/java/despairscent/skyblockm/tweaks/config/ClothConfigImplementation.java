@@ -348,7 +348,8 @@ public class ClothConfigImplementation {
                 .setDefaultValue(Config.DEFAULT.autoReconnect.enabled)
                 .setSaveConsumer(value -> CONFIG.autoReconnect.enabled = value)
                 .build());
-        gameplayCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
+        boolean iasLoaded = despairscent.skyblockm.tweaks.features.ias.IasCompat.isIasLoaded();
+        List<AbstractConfigListEntry> autoReconnectEntries = new ArrayList<>(Arrays.asList(
                 builder.entryBuilder().startIntSlider(i18n("config.autoReconnect.delaySeconds"), CONFIG.autoReconnect.delaySeconds, 0, 60)
                         .setTooltip(i18n("config.autoReconnect.delaySeconds.tooltip"))
                         .setDefaultValue(Config.DEFAULT.autoReconnect.delaySeconds)
@@ -365,16 +366,21 @@ public class ClothConfigImplementation {
                         .setSaveConsumer(value -> CONFIG.autoReconnect.hubJoinDelaySeconds = value)
                         .build(),
                 builder.entryBuilder().startBooleanToggle(i18n("config.autoReconnect.autoLogin"), CONFIG.autoReconnect.autoLogin)
-                        .setTooltip(i18n("config.autoReconnect.autoLogin.tooltip"))
+                        .setTooltip(i18n(iasLoaded ? "config.autoReconnect.autoLogin.tooltip.ias" : "config.autoReconnect.autoLogin.tooltip"))
                         .setDefaultValue(Config.DEFAULT.autoReconnect.autoLogin)
                         .setSaveConsumer(value -> CONFIG.autoReconnect.autoLogin = value)
-                        .build(),
-                builder.entryBuilder().startStrField(i18n("config.autoReconnect.password"), CONFIG.autoReconnect.password)
-                        .setTooltip(i18n("config.autoReconnect.password.tooltip"))
-                        .setDefaultValue(Config.DEFAULT.autoReconnect.password)
-                        .setSaveConsumer(value -> CONFIG.autoReconnect.password = value)
                         .build()
-        )).build());
+        ));
+        if (!iasLoaded) {
+            autoReconnectEntries.add(
+                    builder.entryBuilder().startStrField(i18n("config.autoReconnect.password"), CONFIG.autoReconnect.password)
+                            .setTooltip(i18n("config.autoReconnect.password.tooltip"))
+                            .setDefaultValue(Config.DEFAULT.autoReconnect.password)
+                            .setSaveConsumer(value -> CONFIG.autoReconnect.password = value)
+                            .build()
+            );
+        }
+        gameplayCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, autoReconnectEntries).build());
 
         gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.adBlocker"), CONFIG.adBlocker.enabled)
                 .setTooltip(i18n("config.adBlocker.tooltip"))

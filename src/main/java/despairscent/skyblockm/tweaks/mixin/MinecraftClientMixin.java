@@ -34,6 +34,7 @@ public class MinecraftClientMixin implements IMinecraftClientAccessor {
             String currentUsername = mc.getSession().getUsername();
             if (this.skyblockm$lastSessionUsername != null && !this.skyblockm$lastSessionUsername.equals(currentUsername)) {
                 despairscent.skyblockm.tweaks.backend.BackendApiClient.onAccountSwitch(this.skyblockm$lastSessionUsername, currentUsername);
+                despairscent.skyblockm.tweaks.features.ias.IasCompat.onSessionUsernameChanged(currentUsername);
                 despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.resetSessionState();
             }
             this.skyblockm$lastSessionUsername = currentUsername;
