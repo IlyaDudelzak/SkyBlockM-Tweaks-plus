@@ -227,7 +227,7 @@ public abstract class DrawContextMixin {
     )
     private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
-            if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack) != null || despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
+            if (StoredCountUtils.hasAnyTerminalOverlay(stack)) {
                 return "";
             }
         }
@@ -240,7 +240,21 @@ public abstract class DrawContextMixin {
     )
     private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
-            String count = despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack);
+            String count = StoredCountUtils.getStoredCountFormatted(stack);
+            boolean hasAutocraft = StoredCountUtils.hasAutocraft(stack);
+            boolean right = true;
+            boolean upper = false;
+
+            if (count == null && !hasAutocraft && CONFIG.terminalStackCount.cleanTitle && StoredCountUtils.isElectricStorageScreen()) {
+                StoredCountUtils.ViaBridgeOverlayInfo overlay = StoredCountUtils.parseViaBridgeOverlay(stack);
+                if (overlay != null) {
+                    count = overlay.text();
+                    right = overlay.right();
+                    upper = overlay.upper();
+                    hasAutocraft = overlay.hasPlusBadge();
+                }
+            }
+
             if (count != null) {
                 boolean isPlus = "+".equals(count);
                 float scale = (float) (isPlus ? CONFIG.terminalStackCount.scalePlus : CONFIG.terminalStackCount.scaleDigits);
@@ -250,13 +264,23 @@ public abstract class DrawContextMixin {
                 this.matrices.pushMatrix();
                 this.matrices.translate(x, y);
                 this.matrices.scale(scale, scale);
-                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
-                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
+                int textX;
+                if (!right) {
+                    textX = 0;
+                } else {
+                    textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
+                }
+                int textY;
+                if (upper) {
+                    textY = 0;
+                } else {
+                    textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
+                }
                 ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
                 this.matrices.popMatrix();
             }
 
-            if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
+            if (hasAutocraft) {
                 float scale = (float) CONFIG.terminalStackCount.scalePlus;
                 if (scale <= 0.05f) {
                     scale = 1.0f;
@@ -497,7 +521,7 @@ public abstract class DrawContextMixin {
     )
     private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
-            if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack) != null || despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
+            if (StoredCountUtils.hasAnyTerminalOverlay(stack)) {
                 return "";
             }
         }
@@ -510,7 +534,21 @@ public abstract class DrawContextMixin {
     )
     private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
-            String count = despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack);
+            String count = StoredCountUtils.getStoredCountFormatted(stack);
+            boolean hasAutocraft = StoredCountUtils.hasAutocraft(stack);
+            boolean right = true;
+            boolean upper = false;
+
+            if (count == null && !hasAutocraft && CONFIG.terminalStackCount.cleanTitle && StoredCountUtils.isElectricStorageScreen()) {
+                StoredCountUtils.ViaBridgeOverlayInfo overlay = StoredCountUtils.parseViaBridgeOverlay(stack);
+                if (overlay != null) {
+                    count = overlay.text();
+                    right = overlay.right();
+                    upper = overlay.upper();
+                    hasAutocraft = overlay.hasPlusBadge();
+                }
+            }
+
             if (count != null) {
                 boolean isPlus = "+".equals(count);
                 float scale = (float) (isPlus ? CONFIG.terminalStackCount.scalePlus : CONFIG.terminalStackCount.scaleDigits);
@@ -520,13 +558,23 @@ public abstract class DrawContextMixin {
                 this.matrices.pushMatrix();
                 this.matrices.translate(x, y);
                 this.matrices.scale(scale, scale);
-                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
-                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
+                int textX;
+                if (!right) {
+                    textX = 0;
+                } else {
+                    textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
+                }
+                int textY;
+                if (upper) {
+                    textY = 0;
+                } else {
+                    textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
+                }
                 ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
                 this.matrices.popMatrix();
             }
 
-            if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
+            if (hasAutocraft) {
                 float scale = (float) CONFIG.terminalStackCount.scalePlus;
                 if (scale <= 0.05f) {
                     scale = 1.0f;

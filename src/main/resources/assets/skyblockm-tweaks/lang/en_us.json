@@ -128,7 +128,7 @@
   "skyblockm-tweaks.compactGenome.value.effect.freeze": "freeze",
   "skyblockm-tweaks.compactGenome.value.effect.flame": "flame",
   "skyblockm-tweaks.config.adBlocker": "Block Server Advertisements",
-  "skyblockm-tweaks.config.adBlocker.tooltip": "Hides multi-line [ Очень важное объявление ] ad announcements in chat",
+  "skyblockm-tweaks.config.adBlocker.tooltip": "Hides server advertisements in chat and side-panel ad banners in menus (Alpha, QuestPass+, collections, etc.)",
   "skyblockm-tweaks.config.terminalStackCount": "Terminal Item Stack Count",
   "skyblockm-tweaks.config.terminalStackCount.tooltip": "Displays compact stack counts (e.g. 413K, 3.1K) on items in the terminal and removes floating junk from inventory titles",
   "skyblockm-tweaks.config.terminalStackCount.cleanTitle": "Clean Interface Title",

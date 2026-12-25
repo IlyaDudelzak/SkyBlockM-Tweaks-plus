@@ -53,6 +53,28 @@ public class ModUtils {
         *///?}
     }
 
+    public static net.minecraft.util.Identifier normalizeFontIdentifier(net.minecraft.util.Identifier font) {
+        if (font == null) {
+            return null;
+        }
+        if ("viabridge".equals(font.getNamespace())) {
+            String path = font.getPath();
+            if (path.startsWith("low/")) {
+                String rest = path.substring(4);
+                int slash = rest.indexOf('/');
+                if (slash > 0 && slash < rest.length() - 1) {
+                    net.minecraft.util.Identifier unwrapped = net.minecraft.util.Identifier.tryParse(
+                            rest.substring(0, slash) + ":" + rest.substring(slash + 1)
+                    );
+                    if (unwrapped != null) {
+                        return unwrapped;
+                    }
+                }
+            }
+        }
+        return font;
+    }
+
     public static boolean testCustomScreen(Screen screen, String namespace, String... codes) {
         if (screen == null) {
             return false;
@@ -61,17 +83,15 @@ public class ModUtils {
         if (root == null) {
             return false;
         }
-        List<Text> siblings = root.getSiblings();
-        List<Text> listToCheck = siblings.isEmpty() ? List.of(root) : siblings;
-        // "recipeviewer:interfaces" отклоняется от нормы
-        for (int i = 0; i < listToCheck.size() && i < 2; i++) {
-            Text child = listToCheck.get(i);
-            net.minecraft.util.Identifier font = getFontIdentifier(child.getStyle());
-            if (font == null && child != root) {
-                font = getFontIdentifier(root.getStyle());
-            }
+        return testCustomScreenNode(root, null, namespace, codes);
+    }
+
+    private static boolean testCustomScreenNode(Text node, net.minecraft.text.Style parentStyle, String namespace, String... codes) {
+        net.minecraft.text.Style effectiveStyle = parentStyle != null ? node.getStyle().withParent(parentStyle) : node.getStyle();
+        net.minecraft.util.Identifier font = normalizeFontIdentifier(getFontIdentifier(effectiveStyle));
+        if (font != null && font.toString().equals(namespace)) {
             //? if >=1.20.2 {
-            if (child.getContent() instanceof PlainTextContent plainText && font != null && font.toString().equals(namespace)) {
+            if (node.getContent() instanceof PlainTextContent plainText) {
                 if (codes.length == 0) {
                     return true;
                 }
@@ -83,7 +103,7 @@ public class ModUtils {
                 }
             }
             //?} else {
-            /*if (child.getContent() instanceof LiteralTextContent plainText && font != null && font.toString().equals(namespace)) {
+            /*if (node.getContent() instanceof LiteralTextContent plainText) {
                 if (codes.length == 0) {
                     return true;
                 }
@@ -95,6 +115,11 @@ public class ModUtils {
                 }
             }
             *///?}
+        }
+        for (Text child : node.getSiblings()) {
+            if (testCustomScreenNode(child, effectiveStyle, namespace, codes)) {
+                return true;
+            }
         }
         return false;
     }

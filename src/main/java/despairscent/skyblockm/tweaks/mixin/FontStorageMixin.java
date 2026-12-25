@@ -1,5 +1,6 @@
 package despairscent.skyblockm.tweaks.mixin;
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.adblocker.AdBlockerState;
 
 //? if >=1.21.11 {
 import net.minecraft.client.font.BakedGlyph;
@@ -35,17 +36,22 @@ public class FontStorageMixin {
 
     @Inject(method = "getBaked", at = @At("RETURN"), cancellable = true)
     private void onGetBaked(int codePoint, CallbackInfoReturnable<FontStorage.GlyphPair> cir) {
-        if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle) {
-            if (this.glyphBaker != null && this.glyphBaker.fontId != null && "electric_storage".equals(this.glyphBaker.fontId.getNamespace())) {
-                String path = this.glyphBaker.fontId.getPath();
-                if (path.contains("ascii_row") || path.contains("background")) {
-                    FontStorage.GlyphPair original = cir.getReturnValue();
-                    if (original != null) {
-                        Supplier<BakedGlyph> invisibleAny = wrapInvisible(original.any());
-                        Supplier<BakedGlyph> invisibleAdv = wrapInvisible(original.advanceValidating());
-                        cir.setReturnValue(new FontStorage.GlyphPair(invisibleAny, invisibleAdv));
-                    }
-                }
+        if (this.glyphBaker == null || this.glyphBaker.fontId == null) {
+            return;
+        }
+        boolean hideTerminal = CONFIG != null && CONFIG.terminalStackCount != null
+                && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle
+                && "electric_storage".equals(this.glyphBaker.fontId.getNamespace())
+                && (this.glyphBaker.fontId.getPath().contains("ascii_row") || this.glyphBaker.fontId.getPath().contains("background"));
+        boolean hideAd = CONFIG != null && CONFIG.adBlocker != null
+                && CONFIG.adBlocker.enabled
+                && AdBlockerState.isAdFont(this.glyphBaker.fontId);
+        if (hideTerminal || hideAd) {
+            FontStorage.GlyphPair original = cir.getReturnValue();
+            if (original != null) {
+                Supplier<BakedGlyph> invisibleAny = wrapInvisible(original.any());
+                Supplier<BakedGlyph> invisibleAdv = wrapInvisible(original.advanceValidating());
+                cir.setReturnValue(new FontStorage.GlyphPair(invisibleAny, invisibleAdv));
             }
         }
     }
@@ -73,13 +79,18 @@ public class FontStorageMixin {
 
     @Inject(method = "getBaked(I)Lnet/minecraft/client/font/BakedGlyph;", at = @At("HEAD"), cancellable = true)
     private void onGetBaked(int codePoint, CallbackInfoReturnable<BakedGlyph> cir) {
-        if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle) {
-            if (this.id != null && "electric_storage".equals(this.id.getNamespace())) {
-                String path = this.id.getPath();
-                if (path.contains("ascii_row") || path.contains("background")) {
-                    cir.setReturnValue(EmptyBakedGlyph.INSTANCE);
-                }
-            }
+        if (this.id == null) {
+            return;
+        }
+        boolean hideTerminal = CONFIG != null && CONFIG.terminalStackCount != null
+                && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle
+                && "electric_storage".equals(this.id.getNamespace())
+                && (this.id.getPath().contains("ascii_row") || this.id.getPath().contains("background"));
+        boolean hideAd = CONFIG != null && CONFIG.adBlocker != null
+                && CONFIG.adBlocker.enabled
+                && AdBlockerState.isAdFont(this.id);
+        if (hideTerminal || hideAd) {
+            cir.setReturnValue(EmptyBakedGlyph.INSTANCE);
         }
     }
 }
@@ -106,13 +117,18 @@ public class FontStorageMixin {
 
     @Inject(method = "getGlyphRenderer(I)Lnet/minecraft/client/font/GlyphRenderer;", at = @At("HEAD"), cancellable = true)
     private void onGetGlyphRenderer(int codePoint, CallbackInfoReturnable<GlyphRenderer> cir) {
-        if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle) {
-            if (this.id != null && "electric_storage".equals(this.id.getNamespace())) {
-                String path = this.id.getPath();
-                if (path.contains("ascii_row") || path.contains("background")) {
-                    cir.setReturnValue(EmptyGlyphRenderer.INSTANCE);
-                }
-            }
+        if (this.id == null) {
+            return;
+        }
+        boolean hideTerminal = CONFIG != null && CONFIG.terminalStackCount != null
+                && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle
+                && "electric_storage".equals(this.id.getNamespace())
+                && (this.id.getPath().contains("ascii_row") || this.id.getPath().contains("background"));
+        boolean hideAd = CONFIG != null && CONFIG.adBlocker != null
+                && CONFIG.adBlocker.enabled
+                && AdBlockerState.isAdFont(this.id);
+        if (hideTerminal || hideAd) {
+            cir.setReturnValue(EmptyGlyphRenderer.INSTANCE);
         }
     }
 }

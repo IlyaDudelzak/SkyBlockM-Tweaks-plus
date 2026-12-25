@@ -1,7 +1,9 @@
 package despairscent.skyblockm.tweaks.features.renderiteminside;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 //? if >=1.20.5 {
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.CustomModelDataComponent;
 import net.minecraft.component.type.LoreComponent;
 //?} else {
 /*import net.minecraft.nbt.NbtCompound;
@@ -9,12 +11,20 @@ import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtList;
 *///?}
 import net.minecraft.item.ItemStack;
-import net.minecraft.text.MutableText;
+import net.minecraft.text.Style;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 
-import java.util.regex.Pattern;
+import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
+import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
 public class StoredCountUtils {
+
+    private static final String[] STORED_LABELS = {"Хранится:", "Зберігається:", "Stored:"};
+    private static final char[] VIABRIDGE_SYMBOLS = "0123456789.KM+%".toCharArray();
+
+    public record ViaBridgeOverlayInfo(String text, boolean right, boolean upper, boolean hasPlusBadge) {
+    }
 
     public static String getStoredCountFormatted(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
@@ -27,12 +37,100 @@ public class StoredCountUtils {
             } else if (count == 1) {
                 return "1";
             }
-            return null;
         }
         if (!hasAutocraft(stack) && isCraftable(stack)) {
             return "+";
         }
         return null;
+    }
+
+    public static ViaBridgeOverlayInfo parseViaBridgeOverlay(ItemStack stack) {
+        //? if >=1.21.8 {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        CustomModelDataComponent cmd = stack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+        if (cmd == null) {
+            return null;
+        }
+        // flag[2] selects viabridge:item/overlay_wide (18x18 slot frame glyphs only)
+        if (Boolean.TRUE.equals(cmd.getFlag(2))) {
+            return null;
+        }
+        Integer colorObj = cmd.getColor(0);
+        if (colorObj == null) {
+            return null;
+        }
+        int color = colorObj;
+        int r = (color >> 16) & 0xFF;
+        // See viabridge_overlay.glsl: upper 5 bits of R must be 0
+        if ((r & 0xF8) != 0) {
+            return null;
+        }
+        int value = color & 0xFFFF;
+        // Symbols "%xx%" (high nibble 14 and low nibble 14) render 16x16 icon glyphs (checkmarks, locks, dimmed slots)
+        if (((value >> 12) == 14) && ((value & 0xF) == 14)) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(4);
+        for (int i = 0; i < 4; i++) {
+            int sym = (value >> (12 - 4 * i)) & 0xF;
+            if (sym == 15) {
+                break;
+            }
+            if (sym < VIABRIDGE_SYMBOLS.length) {
+                sb.append(VIABRIDGE_SYMBOLS[sym]);
+            }
+        }
+        boolean right = (r & 1) != 0;
+        boolean hasPlusBadge = (r & 2) != 0;
+        boolean upper = (r & 4) != 0;
+        String text = sb.length() > 0 ? sb.toString() : null;
+        if (text == null && !hasPlusBadge) {
+            return null;
+        }
+        return new ViaBridgeOverlayInfo(text, right, upper, hasPlusBadge);
+        //?} else {
+        /*return null;
+        *///?}
+    }
+
+    public static boolean isElectricStorageScreen() {
+        return CLIENT != null && CLIENT.currentScreen != null && isTerminalTitle(CLIENT.currentScreen.getTitle());
+    }
+
+    public static boolean shouldSuppressViaBridgeOverlay(ItemStack stack) {
+        if (CONFIG == null || CONFIG.terminalStackCount == null
+                || !CONFIG.terminalStackCount.enabled || !CONFIG.terminalStackCount.cleanTitle) {
+            return false;
+        }
+        if (parseViaBridgeOverlay(stack) == null) {
+            return false;
+        }
+        return getStoredCountFormatted(stack) != null || hasAutocraft(stack) || isElectricStorageScreen();
+    }
+
+    public static boolean hasAnyTerminalOverlay(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        if (getStoredCountFormatted(stack) != null || hasAutocraft(stack)) {
+            return true;
+        }
+        return CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.cleanTitle
+                && isElectricStorageScreen() && parseViaBridgeOverlay(stack) != null;
+    }
+
+    public static boolean isTerminalCountFont(Identifier fontId) {
+        if (fontId == null) {
+            return false;
+        }
+        Identifier normalized = ModUtils.normalizeFontIdentifier(fontId);
+        if (normalized != null && "electric_storage".equals(normalized.getNamespace())) {
+            String path = normalized.getPath();
+            return path.contains("ascii_row") || path.contains("background");
+        }
+        return false;
     }
 
     public static boolean hasAutocraft(ItemStack stack) {
@@ -103,6 +201,16 @@ public class StoredCountUtils {
         *///?}
     }
 
+    private static Long extractStoredCount(String str) {
+        for (String label : STORED_LABELS) {
+            int idx = str.indexOf(label);
+            if (idx != -1) {
+                return parseCount(str.substring(idx + label.length()));
+            }
+        }
+        return null;
+    }
+
     public static Long getStoredCount(ItemStack stack) {
         //? if >=1.20.5 {
         LoreComponent lore = stack.get(DataComponentTypes.LORE);
@@ -110,10 +218,9 @@ public class StoredCountUtils {
             return null;
         }
         for (Text line : lore.lines()) {
-            String str = line.getString();
-            int idx = str.indexOf("Хранится:");
-            if (idx != -1) {
-                return parseCount(str.substring(idx + "Хранится:".length()));
+            Long parsed = extractStoredCount(line.getString());
+            if (parsed != null) {
+                return parsed;
             }
         }
         return null;
@@ -127,10 +234,9 @@ public class StoredCountUtils {
         }
         NbtList loreList = display.getList(ItemStack.LORE_KEY, NbtElement.STRING_TYPE);
         for (int i = 0; i < loreList.size(); i++) {
-            String json = loreList.getString(i);
-            int idx = json.indexOf("Хранится:");
-            if (idx != -1) {
-                return parseCount(json.substring(idx + "Хранится:".length()));
+            Long parsed = extractStoredCount(loreList.getString(i));
+            if (parsed != null) {
+                return parsed;
             }
         }
         return null;
@@ -190,21 +296,17 @@ public class StoredCountUtils {
         if (title == null) {
             return false;
         }
-        return containsInterfacesFont(title);
+        return containsInterfacesFont(title, null);
     }
 
-    private static boolean containsInterfacesFont(Text text) {
-        //? if >=1.21.11 {
-        net.minecraft.text.StyleSpriteSource fontSource = text.getStyle().getFont();
-        net.minecraft.util.Identifier font = fontSource instanceof net.minecraft.text.StyleSpriteSource.Font fontImpl ? fontImpl.id() : null;
-        //?} else {
-        /*net.minecraft.util.Identifier font = text.getStyle().getFont();
-        *///?}
+    private static boolean containsInterfacesFont(Text text, Style parentStyle) {
+        Style effectiveStyle = parentStyle != null ? text.getStyle().withParent(parentStyle) : text.getStyle();
+        Identifier font = ModUtils.normalizeFontIdentifier(ModUtils.getFontIdentifier(effectiveStyle));
         if (font != null && "electric_storage".equals(font.getNamespace()) && "interfaces".equals(font.getPath())) {
             return true;
         }
         for (Text child : text.getSiblings()) {
-            if (containsInterfacesFont(child)) {
+            if (containsInterfacesFont(child, effectiveStyle)) {
                 return true;
             }
         }

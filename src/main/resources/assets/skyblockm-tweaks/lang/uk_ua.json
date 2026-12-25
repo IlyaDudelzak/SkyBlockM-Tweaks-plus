@@ -128,7 +128,7 @@
   "skyblockm-tweaks.compactGenome.value.effect.freeze": "лід",
   "skyblockm-tweaks.compactGenome.value.effect.flame": "підпал",
   "skyblockm-tweaks.config.adBlocker": "Блокування серверної реклами",
-  "skyblockm-tweaks.config.adBlocker.tooltip": "Приховує багаторядкові повідомлення [ Очень важное объявление ] в чаті",
+  "skyblockm-tweaks.config.adBlocker.tooltip": "Приховує серверну рекламу в чаті та рекламні банери з боків інтерфейсів (Alpha, QuestPass+, колекції тощо)",
   "skyblockm-tweaks.config.terminalStackCount": "Кількість предметів у терміналі",
   "skyblockm-tweaks.config.terminalStackCount.tooltip": "Відображає компактну кількість (напр. 413K, 3.1K) у слотах термінала та прибирає сміття з назви інвентаря",
   "skyblockm-tweaks.config.terminalStackCount.cleanTitle": "Очищення назви інтерфейсу",
