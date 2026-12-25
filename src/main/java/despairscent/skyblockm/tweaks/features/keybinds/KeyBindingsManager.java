@@ -74,14 +74,14 @@ public class KeyBindingsManager {
         phantomWorkbenchKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.skyblockm-tweaks.phantom_workbench",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_LEFT_BRACKET,
+                GLFW.GLFW_KEY_MINUS,
                 CATEGORY
         ));
 
         phantomEnderChestKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.skyblockm-tweaks.phantom_ender_chest",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_RIGHT_BRACKET,
+                GLFW.GLFW_KEY_EQUAL,
                 CATEGORY
         ));
 

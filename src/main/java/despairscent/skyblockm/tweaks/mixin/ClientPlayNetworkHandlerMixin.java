@@ -3,9 +3,11 @@ package despairscent.skyblockm.tweaks.mixin;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
 
 import despairscent.skyblockm.tweaks.features.inventorydesyncfix.InventoryDesyncFixModule;
+import despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.packet.c2s.play.TeleportConfirmC2SPacket;
 import net.minecraft.network.packet.s2c.play.GameJoinS2CPacket;
+import net.minecraft.network.packet.s2c.play.PlayerAbilitiesS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerRespawnS2CPacket;
 import net.minecraft.network.packet.s2c.play.UpdateSelectedSlotS2CPacket;
@@ -100,15 +102,24 @@ public class ClientPlayNetworkHandlerMixin {
         }
     }
 
+    @Inject(method = "onPlayerAbilities", at = @At("TAIL"))
+    private void onPlayerAbilitiesTail(PlayerAbilitiesS2CPacket packet, CallbackInfo ci) {
+        if (CLIENT.isOnThread()) {
+            CustomJetpackModule.onServerAbilitiesUpdate(packet);
+        }
+    }
+
     @Inject(method = "onPlayerRespawn", at = @At("HEAD"))
     private void onPlayerRespawn(PlayerRespawnS2CPacket packet, CallbackInfo ci) {
         despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.onServerOrWorldChange();
+        CustomJetpackModule.resetState();
     }
 
     @Inject(method = "onGameJoin", at = @At("HEAD"))
     private void onGameJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
         despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.onServerOrWorldChange();
         despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.deselect();
+        CustomJetpackModule.resetState();
     }
 
     @Inject(method = "clearWorld", at = @At("HEAD"))

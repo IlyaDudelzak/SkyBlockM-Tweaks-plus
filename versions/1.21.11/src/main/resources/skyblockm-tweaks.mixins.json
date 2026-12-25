@@ -35,6 +35,7 @@
     "MinecraftClientInteractionMixin",
     "MinecraftClientMixin",
     "MouseMixin",
+    "PlayerEntityMixin",
     "ResourcePackOrganizerPackMixin",
     "ResourcePackProfileInsertionPositionMixin",
     "ResourcePackProfileMixin",

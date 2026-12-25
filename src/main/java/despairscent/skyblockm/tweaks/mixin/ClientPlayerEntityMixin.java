@@ -1,5 +1,6 @@
 package despairscent.skyblockm.tweaks.mixin;
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule;
 
 import net.minecraft.client.network.ClientPlayerEntity;
 //? if >=1.21.11 {
@@ -30,6 +31,21 @@ public class ClientPlayerEntityMixin {
             // This causes it to aggressively push players out of partial custom hitboxes.
             ci.cancel();
         }
+    }
+
+    @Inject(method = "tickMovement", at = @At("HEAD"))
+    private void onTickMovementHead(CallbackInfo ci) {
+        CustomJetpackModule.onTickMovementHead((ClientPlayerEntity) (Object) this);
+    }
+
+    @Inject(method = "tickMovement", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/AbstractClientPlayerEntity;tickMovement()V"))
+    private void onTickMovementBeforeSuper(CallbackInfo ci) {
+        CustomJetpackModule.onPreSuperTickMovement((ClientPlayerEntity) (Object) this);
+    }
+
+    @Inject(method = "tickMovement", at = @At("TAIL"))
+    private void onTickMovementTail(CallbackInfo ci) {
+        CustomJetpackModule.onPostTickMovement((ClientPlayerEntity) (Object) this);
     }
 
     //? if >=1.21.11 {

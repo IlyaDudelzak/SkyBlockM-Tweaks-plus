@@ -344,6 +344,26 @@ public class ClothConfigImplementation {
                 .setSaveConsumer(value -> CONFIG.wrenchCooldownBypass.enabled = value)
                 .build());
 
+        gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.customJetpack"), CONFIG.customJetpack.enabled)
+                .setTooltip(i18n("config.customJetpack.tooltip"))
+                .setDefaultValue(Config.DEFAULT.customJetpack.enabled)
+                .setSaveConsumer(value -> CONFIG.customJetpack.enabled = value)
+                .build());
+        gameplayCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
+                builder.entryBuilder().startDoubleField(i18n("config.customJetpack.speed"), CONFIG.customJetpack.speed)
+                        .setTooltip(i18n("config.customJetpack.speed.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.customJetpack.speed)
+                        .setMin(despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.MIN_SPEED)
+                        .setMax(despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.MAX_SPEED)
+                        .setSaveConsumer(value -> CONFIG.customJetpack.speed = despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.clampSpeed(value))
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.customJetpack.createJetpackMode"), CONFIG.customJetpack.createJetpackMode)
+                        .setTooltip(i18n("config.customJetpack.createJetpackMode.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.customJetpack.createJetpackMode)
+                        .setSaveConsumer(value -> CONFIG.customJetpack.createJetpackMode = value)
+                        .build()
+        )).build());
+
         gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.inventoryDesyncFix"), CONFIG.inventoryDesyncFix.enabled)
                 .setTooltip(i18n("config.inventoryDesyncFix.tooltip"))
                 .setDefaultValue(Config.DEFAULT.inventoryDesyncFix.enabled)
@@ -468,6 +488,7 @@ public class ClothConfigImplementation {
         builder.setSavingRunnable(() -> {
             CONFIG.save();
             despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.validateSelection();
+            despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.onConfigChanged(ModUtils.CLIENT);
             if (CONFIG.skyblockPackOptimization.mode != previousPackMode) {
                 despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager.onConfigModeChanged(ModUtils.CLIENT);
             }

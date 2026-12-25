@@ -81,6 +81,7 @@ public class Config {
     public UpdaterConfig updater = new UpdaterConfig();
     public WrenchCooldownBypassConfig wrenchCooldownBypass = new WrenchCooldownBypassConfig();
     public PhantomSlotsConfig phantomSlots = new PhantomSlotsConfig();
+    public CustomJetpackConfig customJetpack = new CustomJetpackConfig();
 
     public boolean firstLaunchServersAdded = false;
 
@@ -301,6 +302,12 @@ public class Config {
         public boolean portableEnderChest = false;
     }
 
+    public static class CustomJetpackConfig {
+        public boolean enabled = false;
+        public double speed = 1.0;
+        public boolean createJetpackMode = false;
+    }
+
     public static Config load() {
         try (FileReader reader = new FileReader(FabricLoader.getInstance().getConfigDir().resolve(FILENAME).toFile())) {
             Config config = GSON.fromJson(reader, Config.class);
@@ -391,6 +398,11 @@ public class Config {
             }
             if (config.phantomSlots == null) {
                 config.phantomSlots = new PhantomSlotsConfig();
+            }
+            if (config.customJetpack == null) {
+                config.customJetpack = new CustomJetpackConfig();
+            } else {
+                config.customJetpack.speed = despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.clampSpeed(config.customJetpack.speed);
             }
 
             return config;
