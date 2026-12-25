@@ -11,12 +11,12 @@ import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import java.util.function.Predicate;
 //?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -46,6 +46,17 @@ public class ClientPlayerEntityMixin {
     @Inject(method = "tickMovement", at = @At("TAIL"))
     private void onTickMovementTail(CallbackInfo ci) {
         CustomJetpackModule.onPostTickMovement((ClientPlayerEntity) (Object) this);
+    }
+
+    @Redirect(
+            method = "sendMovementPackets",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isOnGround()Z")
+    )
+    private boolean redirectSendMovementOnGround(ClientPlayerEntity instance) {
+        if (CustomJetpackModule.shouldFixAirMining(instance)) {
+            return true;
+        }
+        return instance.isOnGround();
     }
 
     //? if >=1.21.11 {

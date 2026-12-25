@@ -4,6 +4,7 @@ import despairscent.skyblockm.tweaks.mixininner.IPlayerEntityJetpackAccess;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.player.PlayerAbilities;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.packet.s2c.play.PlayerAbilitiesS2CPacket;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -47,6 +48,21 @@ public final class CustomJetpackModule {
 
     public static boolean isCreateJetpackModeEnabled() {
         return isFeatureEnabled() && CONFIG.customJetpack.createJetpackMode;
+    }
+
+    public static boolean isAirMiningFixEnabled() {
+        return isFeatureEnabled() && CONFIG.customJetpack.fixAirMining;
+    }
+
+    public static boolean shouldFixAirMining(PlayerEntity player) {
+        if (!isAirMiningFixEnabled() || player == null) {
+            return false;
+        }
+        if (player.isSpectator() || player.hasVehicle()) {
+            return false;
+        }
+        PlayerAbilities abilities = player.getAbilities();
+        return abilities.allowFlying && abilities.flying;
     }
 
     public static double getConfiguredSpeed() {

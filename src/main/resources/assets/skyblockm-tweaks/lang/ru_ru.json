@@ -21,6 +21,8 @@
   "skyblockm-tweaks.config.customJetpack.speed.tooltip": "Множитель от стандартной скорости полёта Minecraft (1.0 = стандартная скорость 0.05; диапазон 0.1–5.0)",
   "skyblockm-tweaks.config.customJetpack.createJetpackMode": "Режим ранца (Create: Stuff 'n Additions)",
   "skyblockm-tweaks.config.customJetpack.createJetpackMode.tooltip": "Физика реактивного ранца без двойного пробела:\n• Удерживайте Пробел — плавная тяга вверх и ускорение\n• Отпустите Пробел — плавное планирование и снижение под действием гравитации\n• Пробел + Shift — зависание на текущей высоте\n• Shift — быстрое снижение",
+  "skyblockm-tweaks.config.customJetpack.fixAirMining": "Фикс скорости ломания в полёте",
+  "skyblockm-tweaks.config.customJetpack.fixAirMining.tooltip": "Убирает ванильный штраф 5× на скорость ломания блоков в воздухе во время полёта на ранце (работает и на стороне клиента, и синхронизируется с сервером)",
   "skyblockm-tweaks.config.moreTooltipInfo": "Подробности во всплывающей подсказке предмета",
   "skyblockm-tweaks.config.moreTooltipInfo.tooltip": "Всплывающая подсказка - та, что появляется при смене слота в хотбара",
   "skyblockm-tweaks.config.moreTooltipInfo.storage": "Хранилище",

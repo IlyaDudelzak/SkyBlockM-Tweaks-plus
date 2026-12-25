@@ -361,6 +361,11 @@ public class ClothConfigImplementation {
                         .setTooltip(i18n("config.customJetpack.createJetpackMode.tooltip"))
                         .setDefaultValue(Config.DEFAULT.customJetpack.createJetpackMode)
                         .setSaveConsumer(value -> CONFIG.customJetpack.createJetpackMode = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.customJetpack.fixAirMining"), CONFIG.customJetpack.fixAirMining)
+                        .setTooltip(i18n("config.customJetpack.fixAirMining.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.customJetpack.fixAirMining)
+                        .setSaveConsumer(value -> CONFIG.customJetpack.fixAirMining = value)
                         .build()
         )).build());
 

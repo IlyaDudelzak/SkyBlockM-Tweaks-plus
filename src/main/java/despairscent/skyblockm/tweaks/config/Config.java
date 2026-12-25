@@ -306,6 +306,7 @@ public class Config {
         public boolean enabled = false;
         public double speed = 1.0;
         public boolean createJetpackMode = false;
+        public boolean fixAirMining = true;
     }
 
     public static Config load() {

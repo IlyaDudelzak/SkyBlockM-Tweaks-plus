@@ -21,6 +21,8 @@
   "skyblockm-tweaks.config.customJetpack.speed.tooltip": "Multiplier relative to default Minecraft flight speed (1.0 = vanilla 0.05; range 0.1–5.0)",
   "skyblockm-tweaks.config.customJetpack.createJetpackMode": "Jetpack Mode (Create: Stuff 'n Additions)",
   "skyblockm-tweaks.config.customJetpack.createJetpackMode.tooltip": "Jetpack flight physics without double-tap Space:\n• Hold Space — smooth upward thrust and acceleration\n• Release Space — smooth gravity arc descent\n• Space + Shift — hover at current altitude\n• Shift — faster descent",
+  "skyblockm-tweaks.config.customJetpack.fixAirMining": "Fix Mining Speed While Flying",
+  "skyblockm-tweaks.config.customJetpack.fixAirMining.tooltip": "Removes the vanilla 5× airborne block-breaking speed penalty while flying with a jetpack (synced with both client and server)",
   "skyblockm-tweaks.config.moreTooltipInfo": "Extended Item Tooltip Info",
   "skyblockm-tweaks.config.moreTooltipInfo.tooltip": "Popup tooltip shown above the hotbar when switching slots",
   "skyblockm-tweaks.config.moreTooltipInfo.storage": "Item Storage",
