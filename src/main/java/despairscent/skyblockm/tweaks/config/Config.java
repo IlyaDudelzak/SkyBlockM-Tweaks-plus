@@ -7,6 +7,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.annotations.SerializedName;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.Version;
+import net.fabricmc.loader.api.VersionParsingException;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 
@@ -88,7 +90,7 @@ public class Config {
         public boolean moreTooltipInfo = true;
         public boolean renderItemInside = true;
         public boolean inputLagFix = true;
-        public boolean esTerminalScroll = true;
+        public boolean esTerminalScroll = isEsTerminalScrollEnabledByDefault();
         public boolean compactGenome = false;
         public boolean hideHiddenArmorStands = false;
     }
@@ -157,8 +159,26 @@ public class Config {
         public boolean selectedSlot = true;
     }
 
+    public static boolean isEsTerminalScrollEnabledByDefault() {
+        try {
+            return FabricLoader.getInstance().getModContainer("minecraft")
+                    .map(c -> c.getMetadata().getVersion())
+                    .map(v -> {
+                        try {
+                            return v.compareTo(Version.parse("1.21.6")) <= 0;
+                        } catch (VersionParsingException ignored) {
+                            return despairscent.skyblockm.tweaks.features.updater.UpdateChecker
+                                    .compareBaseVersions(v.getFriendlyString(), "1.21.6") <= 0;
+                        }
+                    })
+                    .orElse(true);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
     public static class EsTerminalScrollConfig {
-        public boolean enabled = true;
+        public boolean enabled = isEsTerminalScrollEnabledByDefault();
 
         public boolean wheel = true;
         public int wheelModifier = KEY_UNDEFINED;
@@ -288,6 +308,9 @@ public class Config {
                 config.hideHiddenArmorStands.enabled = config.modules.hideHiddenArmorStands;
             }
 
+            if (config.esTerminalScroll == null) {
+                config.esTerminalScroll = new EsTerminalScrollConfig();
+            }
             if (config.itemDisplayBaking == null) {
                 config.itemDisplayBaking = new ItemDisplayBakingConfig();
             } else {

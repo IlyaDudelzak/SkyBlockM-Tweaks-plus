@@ -2,11 +2,17 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
       - '[0-9]+.[0-9]+.[0-9]+*'
   workflow_dispatch:
     inputs:
+      next_dev_version:
+        description: 'Next mod_version for dev branch (e.g. 10.1.0, patch/minor/major, or skip; empty = patch)'
+        required: false
+        default: ''
       tag_name:
         description: 'Tag name for release (leave empty for v<version>)'
         required: false
@@ -23,15 +29,222 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
+  prepare:
+    name: Prepare release info
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      patch_version: ${{ steps.info.outputs.patch_version }}
+      minor_version: ${{ steps.info.outputs.minor_version }}
+      major_version: ${{ steps.info.outputs.major_version }}
+      tag_name: ${{ steps.info.outputs.tag_name }}
+      tag_exists: ${{ steps.info.outputs.tag_exists }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read current version and publish instructions
+        id: info
+        env:
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          VERSION=$(grep "^mod_version=" gradle.properties | cut -d'=' -f2 | tr -d ' \r\n')
+          if [ -z "$VERSION" ]; then
+            echo "::error::Не удалось прочитать mod_version из gradle.properties"
+            exit 1
+          fi
+
+          BASE_VERSION="${VERSION%%[-+]*}"
+          IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<< "$BASE_VERSION"
+          V_MAJOR="${V_MAJOR:-0}"
+          V_MINOR="${V_MINOR:-0}"
+          V_PATCH="${V_PATCH:-0}"
+
+          PATCH_VERSION="${V_MAJOR}.${V_MINOR}.$((V_PATCH + 1))"
+          MINOR_VERSION="${V_MAJOR}.$((V_MINOR + 1)).0"
+          MAJOR_VERSION="$((V_MAJOR + 1)).0.0"
+
+          if [ -n "$INPUT_TAG_NAME" ]; then
+            TAG_NAME="$INPUT_TAG_NAME"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+          else
+            TAG_NAME="v${VERSION}"
+          fi
+
+          TAG_EXISTS="false"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
+            TAG_EXISTS="true"
+          fi
+
+          {
+            echo "version=$VERSION"
+            echo "patch_version=$PATCH_VERSION"
+            echo "minor_version=$MINOR_VERSION"
+            echo "major_version=$MAJOR_VERSION"
+            echo "tag_name=$TAG_NAME"
+            echo "tag_exists=$TAG_EXISTS"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            {
+              echo "## 🚀 Подтверждение релиза \`${TAG_NAME}\`"
+              echo ""
+              echo "- **Текущая версия (из \`main\`):** \`${VERSION}\`"
+              echo "- **Целевой тег:** \`${TAG_NAME}\`"
+              echo "- **Канал сборки:** \`STABLE\`"
+              if [ "$TAG_EXISTS" = "true" ]; then
+                echo ""
+                echo "> ⚠️ **Внимание:** Тег \`${TAG_NAME}\` уже существует в репозитории!"
+              fi
+              echo ""
+              echo "### Как подтвердить или отменить релиз"
+              echo "Нажмите **Review deployments** → выберите окружение **\`release\`**:"
+              echo "- Чтобы **отменить** релиз — нажмите **Reject** (сборка не запустится, ветка \`dev\` не изменится)."
+              echo "- Чтобы **выпустить** релиз — укажите в поле **Leave a comment** новую версию для ветки \`dev\` и нажмите **Approve and deploy**:"
+              echo ""
+              echo "| Что написать в комментарии | Новая версия в \`dev\` |"
+              echo "|---|---|"
+              echo "| *(оставить пустым)* или \`patch\` | \`${PATCH_VERSION}\` *(по умолчанию)* |"
+              echo "| \`minor\` | \`${MINOR_VERSION}\` |"
+              echo "| \`major\` | \`${MAJOR_VERSION}\` |"
+              echo "| Конкретная версия, напр. \`${MINOR_VERSION}\` | \`${MINOR_VERSION}\` |"
+              echo "| \`skip\` | Релиз без изменения версии в \`dev\` |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  confirm-release:
+    name: Confirm release & next dev version
+    needs: [prepare]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      next_dev_version: ${{ steps.parse_approval.outputs.next_dev_version }}
+      approved_by: ${{ steps.parse_approval.outputs.approved_by }}
+    steps:
+      - name: Read and validate next dev version from approval comment
+        id: parse_approval
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          PATCH_VERSION: ${{ needs.prepare.outputs.patch_version }}
+          MINOR_VERSION: ${{ needs.prepare.outputs.minor_version }}
+          MAJOR_VERSION: ${{ needs.prepare.outputs.major_version }}
+        run: |
+          APPROVALS_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/approvals")
+          ENTRY=$(echo "$APPROVALS_JSON" | jq -c '([.[] | select(.state == "approved" and ((.environments // []) | map(.name) | index("release") != null))] | last) // ([.[] | select(.state == "approved")] | last) // {}')
+          RAW_COMMENT=$(echo "$ENTRY" | jq -r '.comment // ""')
+          APPROVED_BY=$(echo "$ENTRY" | jq -r '.user.login // "unknown"')
+
+          FIRST_LINE=$(printf '%s\n' "$RAW_COMMENT" | tr -d '\r' | awk 'NF {print; exit}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          LOWER=$(printf '%s' "$FIRST_LINE" | tr '[:upper:]' '[:lower:]')
+
+          case "$LOWER" in
+            ""|"patch")
+              NEXT_VERSION="$PATCH_VERSION"
+              ;;
+            "minor")
+              NEXT_VERSION="$MINOR_VERSION"
+              ;;
+            "major")
+              NEXT_VERSION="$MAJOR_VERSION"
+              ;;
+            "skip"|"none"|"-")
+              NEXT_VERSION=""
+              ;;
+            *)
+              CANDIDATE="${FIRST_LINE#v}"
+              CANDIDATE="${CANDIDATE#V}"
+              if [[ "$CANDIDATE" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+                NEXT_VERSION="$CANDIDATE"
+              else
+                echo "::error::Некорректная версия в комментарии подтверждения: '${FIRST_LINE}'. Ожидается SemVer (например 10.1.0), patch/minor/major, skip или пустой комментарий."
+                {
+                  echo "## ❌ Ошибка в комментарии подтверждения"
+                  echo ""
+                  echo "Указано: \`${FIRST_LINE}\`"
+                  echo ""
+                  echo "Допустимые значения: версия вида \`10.1.0\`, \`patch\`, \`minor\`, \`major\`, \`skip\` или пустой комментарий (авто-bump до \`${PATCH_VERSION}\`)."
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+              fi
+              ;;
+          esac
+
+          echo "Approved by: $APPROVED_BY"
+          echo "Raw comment: $RAW_COMMENT"
+          echo "Resolved next dev version: ${NEXT_VERSION:-<skip>}"
+
+          {
+            echo "next_dev_version=$NEXT_VERSION"
+            echo "approved_by=$APPROVED_BY"
+          } >> "$GITHUB_OUTPUT"
+
   build-and-release:
+    name: Build (STABLE) & Publish Release
+    needs: [prepare, confirm-release]
+    if: ${{ always() && needs.prepare.result == 'success' && (needs.confirm-release.result == 'success' || (needs.confirm-release.result == 'skipped' && !(github.event_name == 'push' && github.ref == 'refs/heads/main'))) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Resolve next dev version
+        id: dev_version
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          APPROVAL_NEXT_DEV_VERSION: ${{ needs.confirm-release.outputs.next_dev_version }}
+          INPUT_NEXT_DEV_VERSION: ${{ inputs.next_dev_version }}
+          PATCH_VERSION: ${{ needs.prepare.outputs.patch_version }}
+          MINOR_VERSION: ${{ needs.prepare.outputs.minor_version }}
+          MAJOR_VERSION: ${{ needs.prepare.outputs.major_version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            NEXT_VERSION="$APPROVAL_NEXT_DEV_VERSION"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TRIMMED=$(printf '%s' "$INPUT_NEXT_DEV_VERSION" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            LOWER=$(printf '%s' "$TRIMMED" | tr '[:upper:]' '[:lower:]')
+            case "$LOWER" in
+              ""|"patch")
+                NEXT_VERSION="$PATCH_VERSION"
+                ;;
+              "minor")
+                NEXT_VERSION="$MINOR_VERSION"
+                ;;
+              "major")
+                NEXT_VERSION="$MAJOR_VERSION"
+                ;;
+              "skip"|"none"|"-")
+                NEXT_VERSION=""
+                ;;
+              *)
+                CANDIDATE="${TRIMMED#v}"
+                CANDIDATE="${CANDIDATE#V}"
+                if [[ "$CANDIDATE" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+                  NEXT_VERSION="$CANDIDATE"
+                else
+                  echo "::error::Некорректное значение next_dev_version: '${TRIMMED}'"
+                  exit 1
+                fi
+                ;;
+            esac
+          else
+            NEXT_VERSION=""
+          fi
+
+          echo "next_dev_version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Target dev version after release: ${NEXT_VERSION:-<skip>}"
 
       - name: Setup Java 17 and 21
         uses: actions/setup-java@v4
@@ -51,36 +264,135 @@ jobs:
 
       - name: Determine build number and version
         id: build_info
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          INPUT_IS_PRERELEASE: ${{ inputs.is_prerelease }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           VERSION=$(grep "^mod_version=" gradle.properties | cut -d'=' -f2 | tr -d ' \r\n')
-          if [ -n "${{ inputs.build_number }}" ]; then
-            BUILD_NUM="${{ inputs.build_number }}"
+          if [ -n "$INPUT_BUILD_NUMBER" ]; then
+            BUILD_NUM="$INPUT_BUILD_NUMBER"
           else
             BUILD_NUM=$(git rev-list --count HEAD)
           fi
           FULL_VERSION="${VERSION}+build.${BUILD_NUM}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "build_number=$BUILD_NUM" >> $GITHUB_OUTPUT
-          echo "full_version=$FULL_VERSION" >> $GITHUB_OUTPUT
+
+          if [ -n "$INPUT_TAG_NAME" ]; then
+            TAG_NAME="$INPUT_TAG_NAME"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+          else
+            TAG_NAME="v${VERSION}"
+          fi
+
+          TAG_LOWER=$(printf '%s' "$TAG_NAME" | tr '[:upper:]' '[:lower:]')
+          REF_LOWER=$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]')
+          if [ "$INPUT_IS_PRERELEASE" = "true" ] || [[ "$TAG_LOWER" == *beta* ]] || [[ "$TAG_LOWER" == *alpha* ]] || [[ "$TAG_LOWER" == *rc* ]] || [[ "$REF_LOWER" == *beta* ]] || [[ "$REF_LOWER" == *alpha* ]] || [[ "$REF_LOWER" == *rc* ]]; then
+            IS_PRERELEASE="true"
+            MAKE_LATEST="false"
+          else
+            IS_PRERELEASE="false"
+            MAKE_LATEST="true"
+          fi
+
+          {
+            echo "version=$VERSION"
+            echo "build_number=$BUILD_NUM"
+            echo "full_version=$FULL_VERSION"
+            echo "tag_name=$TAG_NAME"
+            echo "is_prerelease=$IS_PRERELEASE"
+            echo "make_latest=$MAKE_LATEST"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Version: $VERSION"
           echo "Build number: $BUILD_NUM"
           echo "Full version: $FULL_VERSION"
+          echo "Tag name: $TAG_NAME"
+          echo "Prerelease: $IS_PRERELEASE"
+          echo "Make latest: $MAKE_LATEST"
 
-      - name: Build all versions with Stonecutter
-        run: ./gradlew build -x test -Pbuild_number=${{ steps.build_info.outputs.build_number }}
+      - name: Build all versions with Stonecutter (STABLE channel)
+        run: ./gradlew build -x test -Pbuild_number=${{ steps.build_info.outputs.build_number }} -Pbuild_channel=STABLE
         env:
           BUILD_NUMBER: ${{ steps.build_info.outputs.build_number }}
+          BUILD_CHANNEL: STABLE
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name != '' && inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', steps.build_info.outputs.version)) }}
+          tag_name: ${{ steps.build_info.outputs.tag_name }}
           name: ${{ format('SkyBlockM Tweaks+ v{0} (build {1})', steps.build_info.outputs.version, steps.build_info.outputs.build_number) }}
-          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') || contains(inputs.tag_name, 'beta') || contains(inputs.tag_name, 'alpha') || inputs.is_prerelease == true }}
+          prerelease: ${{ steps.build_info.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ steps.build_info.outputs.make_latest }}
           files: versions/*/build/libs/skyblockm-tweaks-plus-*.jar
           generate_release_notes: true
           body: |
             - **Версия мода**: `v${{ steps.build_info.outputs.full_version }}`
+            - **Канал сборки**: `STABLE`
             - **Номер сборки**: `${{ steps.build_info.outputs.build_number }}`
             - **Коммит**: [`${{ github.sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bump mod_version in dev branch
+        if: steps.dev_version.outputs.next_dev_version != ''
+        env:
+          NEXT_DEV_VERSION: ${{ steps.dev_version.outputs.next_dev_version }}
+        run: |
+          if ! git ls-remote --exit-code --heads origin dev >/dev/null 2>&1; then
+            echo "::warning::Ветка origin/dev не найдена, обновление версии пропущено."
+            exit 0
+          fi
+
+          git fetch origin dev
+          git checkout -B dev origin/dev
+
+          CURRENT_DEV_VERSION=$(grep "^mod_version=" gradle.properties | cut -d'=' -f2 | tr -d ' \r\n')
+          if [ "$CURRENT_DEV_VERSION" = "$NEXT_DEV_VERSION" ]; then
+            echo "В ветке dev уже установлена версия ${NEXT_DEV_VERSION}, коммит не требуется."
+            exit 0
+          fi
+
+          sed -i "s/^mod_version=.*/mod_version=${NEXT_DEV_VERSION}/" gradle.properties
+          UPDATED_DEV_VERSION=$(grep "^mod_version=" gradle.properties | cut -d'=' -f2 | tr -d ' \r\n')
+          if [ "$UPDATED_DEV_VERSION" != "$NEXT_DEV_VERSION" ]; then
+            echo "::error::Не удалось обновить mod_version в gradle.properties (получено: '${UPDATED_DEV_VERSION}')"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gradle.properties
+          git commit -m "chore: bump dev version to ${NEXT_DEV_VERSION}"
+
+          if ! git push origin HEAD:dev; then
+            echo "Concurrent push detected on dev, rebasing and retrying..."
+            git pull --rebase origin dev
+            git push origin HEAD:dev
+          fi
+
+      - name: Write release summary
+        env:
+          RELEASE_VERSION: ${{ steps.build_info.outputs.full_version }}
+          TAG_NAME: ${{ steps.build_info.outputs.tag_name }}
+          NEXT_DEV_VERSION: ${{ steps.dev_version.outputs.next_dev_version }}
+          APPROVED_BY: ${{ needs.confirm-release.outputs.approved_by }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          {
+            echo "## ✅ Релиз \`${TAG_NAME}\` опубликован"
+            echo ""
+            echo "- **Версия:** \`v${RELEASE_VERSION}\`"
+            echo "- **Канал:** \`STABLE\`"
+            if [ -n "$APPROVED_BY" ]; then
+              echo "- **Подтвердил:** @${APPROVED_BY}"
+            fi
+            if [ -n "$NEXT_DEV_VERSION" ]; then
+              echo "- **Новая версия в \`dev\`:** \`${NEXT_DEV_VERSION}\`"
+            else
+              echo "- **Ветка \`dev\`:** версия не изменялась"
+            fi
+            echo "- **Страница релиза:** https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG_NAME}"
+          } >> "$GITHUB_STEP_SUMMARY"
