@@ -291,6 +291,29 @@ public class ClothConfigImplementation {
                         .build()
         )).build());
 
+        interfaceCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.phantomSlots"), CONFIG.phantomSlots.enabled)
+                .setTooltip(i18n("config.phantomSlots.tooltip"))
+                .setDefaultValue(Config.DEFAULT.phantomSlots.enabled)
+                .setSaveConsumer(value -> CONFIG.phantomSlots.enabled = value)
+                .build());
+        interfaceCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
+                builder.entryBuilder().startBooleanToggle(i18n("config.phantomSlots.knowledgeBook"), CONFIG.phantomSlots.knowledgeBook)
+                        .setTooltip(i18n("config.phantomSlots.knowledgeBook.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.phantomSlots.knowledgeBook)
+                        .setSaveConsumer(value -> CONFIG.phantomSlots.knowledgeBook = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.phantomSlots.portableWorkbench"), CONFIG.phantomSlots.portableWorkbench)
+                        .setTooltip(i18n("config.phantomSlots.portableWorkbench.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.phantomSlots.portableWorkbench)
+                        .setSaveConsumer(value -> CONFIG.phantomSlots.portableWorkbench = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.phantomSlots.portableEnderChest"), CONFIG.phantomSlots.portableEnderChest)
+                        .setTooltip(i18n("config.phantomSlots.portableEnderChest.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.phantomSlots.portableEnderChest)
+                        .setSaveConsumer(value -> CONFIG.phantomSlots.portableEnderChest = value)
+                        .build()
+        )).build());
+
         interfaceCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.splashes"), CONFIG.splashes.enabled)
                 .setTooltip(i18n("config.splashes.tooltip"))
                 .setDefaultValue(Config.DEFAULT.splashes.enabled)
@@ -444,6 +467,7 @@ public class ClothConfigImplementation {
 
         builder.setSavingRunnable(() -> {
             CONFIG.save();
+            despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.validateSelection();
             if (CONFIG.skyblockPackOptimization.mode != previousPackMode) {
                 despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager.onConfigModeChanged(ModUtils.CLIENT);
             }

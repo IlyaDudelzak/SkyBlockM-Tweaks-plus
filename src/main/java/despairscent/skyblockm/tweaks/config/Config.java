@@ -80,6 +80,7 @@ public class Config {
     public NuclearCalculatorConfig nuclearCalculator = new NuclearCalculatorConfig();
     public UpdaterConfig updater = new UpdaterConfig();
     public WrenchCooldownBypassConfig wrenchCooldownBypass = new WrenchCooldownBypassConfig();
+    public PhantomSlotsConfig phantomSlots = new PhantomSlotsConfig();
 
     public boolean firstLaunchServersAdded = false;
 
@@ -293,6 +294,13 @@ public class Config {
         public boolean enabled = true;
     }
 
+    public static class PhantomSlotsConfig {
+        public boolean enabled = true;
+        public boolean knowledgeBook = true;
+        public boolean portableWorkbench = false;
+        public boolean portableEnderChest = false;
+    }
+
     public static Config load() {
         try (FileReader reader = new FileReader(FabricLoader.getInstance().getConfigDir().resolve(FILENAME).toFile())) {
             Config config = GSON.fromJson(reader, Config.class);
@@ -380,6 +388,9 @@ public class Config {
             }
             if (config.wrenchCooldownBypass == null) {
                 config.wrenchCooldownBypass = new WrenchCooldownBypassConfig();
+            }
+            if (config.phantomSlots == null) {
+                config.phantomSlots = new PhantomSlotsConfig();
             }
 
             return config;

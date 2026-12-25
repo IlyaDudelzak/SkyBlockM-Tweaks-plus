@@ -108,6 +108,7 @@ public class ClientPlayNetworkHandlerMixin {
     @Inject(method = "onGameJoin", at = @At("HEAD"))
     private void onGameJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
         despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.onServerOrWorldChange();
+        despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.deselect();
     }
 
     @Inject(method = "clearWorld", at = @At("HEAD"))

@@ -101,6 +101,7 @@ public class ModLoader implements ClientModInitializer {
             SkyBlockPackManager.onServerDisconnect();
             despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.resetSessionState();
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerDisconnect();
+            despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.deselect();
         });
 
         // If reloaded live via Hotwire after game startup, CLIENT_STARTED has already fired

@@ -2,6 +2,7 @@ package despairscent.skyblockm.tweaks.features.keybinds;
 
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearCalculatorScreen;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearReactorDetectorModule;
+import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -28,6 +29,9 @@ public class KeyBindingsManager {
     public static KeyBinding loadCell1Key;
     public static KeyBinding loadCell2Key;
     public static KeyBinding loadCell3Key;
+    public static KeyBinding phantomBookKey;
+    public static KeyBinding phantomWorkbenchKey;
+    public static KeyBinding phantomEnderChestKey;
 
     private static int pendingHomeIslandTpTicks = -1;
 
@@ -57,6 +61,27 @@ public class KeyBindingsManager {
                 "key.skyblockm-tweaks.load_reactor_cell_3",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_F8,
+                CATEGORY
+        ));
+
+        phantomBookKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.skyblockm-tweaks.phantom_knowledge_book",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_0,
+                CATEGORY
+        ));
+
+        phantomWorkbenchKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.skyblockm-tweaks.phantom_workbench",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_LEFT_BRACKET,
+                CATEGORY
+        ));
+
+        phantomEnderChestKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.skyblockm-tweaks.phantom_ender_chest",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_RIGHT_BRACKET,
                 CATEGORY
         ));
 
@@ -133,6 +158,18 @@ public class KeyBindingsManager {
 
             while (loadCell3Key.wasPressed()) {
                 handleReactorLoad(client, 2);
+            }
+
+            while (phantomBookKey.wasPressed()) {
+                PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.KNOWLEDGE_BOOK);
+            }
+
+            while (phantomWorkbenchKey.wasPressed()) {
+                PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.PORTABLE_WORKBENCH);
+            }
+
+            while (phantomEnderChestKey.wasPressed()) {
+                PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.PORTABLE_ENDER_CHEST);
             }
         }
     }
