@@ -2,7 +2,7 @@ package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.esterminalscroll.EsTerminalScrollModule;
-import net.minecraft.client.Mouse;
+import net.minecraft.client.MouseHandler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -11,10 +11,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(Mouse.class)
+@Mixin(MouseHandler.class)
 public class EsTerminalMouseMixin {
 
-    @Inject(method = "onMouseScroll",
+    @Inject(method = "onScroll",
             at = @At("HEAD"),
             order = 999, // Для выполнения перед IPN
             cancellable = true)
@@ -22,15 +22,19 @@ public class EsTerminalMouseMixin {
         if (!CONFIG.esTerminalScroll.enabled || !CONFIG.esTerminalScroll.wheel) {
             return;
         }
-        if (window != CLIENT.getWindow().getHandle() || !CLIENT.isOnThread()) {
+        //? if >=1.21.11 {
+        if (window != CLIENT.getWindow().handle() || !CLIENT.isSameThread()) {
+        //?} else {
+        /*if (window != CLIENT.getWindow().getWindow() || !CLIENT.isSameThread()) {
+        *///?}
             return;
         }
         if (!ModUtils.isKeyPressedOrUndefined(CONFIG.esTerminalScroll.wheelModifier)) {
             return;
         }
 
-        vertical = (CLIENT.options.getDiscreteMouseScroll().getValue() ? Math.signum(horizontal) : vertical) *
-                CLIENT.options.getMouseWheelSensitivity().getValue();
+        vertical = (CLIENT.options.discreteMouseScroll().get() ? Math.signum(horizontal) : vertical) *
+                CLIENT.options.mouseWheelSensitivity().get();
 
         if (vertical >= 1) {
             if (EsTerminalScrollModule.doScrollUp(true)) {

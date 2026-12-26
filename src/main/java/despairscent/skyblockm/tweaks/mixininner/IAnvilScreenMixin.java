@@ -1,6 +1,6 @@
 package despairscent.skyblockm.tweaks.mixininner;
 
-import net.minecraft.client.gui.screen.ingame.AnvilScreen;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
 
 public interface IAnvilScreenMixin {
 

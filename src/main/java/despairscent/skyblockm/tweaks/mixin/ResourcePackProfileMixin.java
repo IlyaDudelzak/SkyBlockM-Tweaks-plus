@@ -1,36 +1,36 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager;
-//? if >=1.20.5 {
-import net.minecraft.resource.ResourcePackPosition;
-//?}
-import net.minecraft.resource.ResourcePackProfile;
-import net.minecraft.resource.ResourcePackSource;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackSource;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+//? if >=1.21 {
+import net.minecraft.server.packs.PackSelectionConfig;
+//?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(ResourcePackProfile.class)
+@Mixin(Pack.class)
 public abstract class ResourcePackProfileMixin {
 
-    @Shadow public abstract ResourcePackSource getSource();
+    @Shadow public abstract PackSource getPackSource();
 
     //? if >=1.20.5 {
-    @Shadow @Final private ResourcePackPosition position;
+    @Shadow @Final private PackSelectionConfig selectionConfig;
 
     @Shadow public abstract String getId();
     //?} else {
-    /*@Shadow public abstract String getName();
+    /*@Shadow public abstract String getId();
     *///?}
 
-    @Inject(method = "isPinned", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "isFixedPosition", at = @At("HEAD"), cancellable = true)
     public void unpinServerPacks(CallbackInfoReturnable<Boolean> cir) {
-        if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled && this.getSource() == ResourcePackSource.SERVER) {
+        if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled && this.getPackSource() == PackSource.SERVER) {
             cir.setReturnValue(false);
         }
     }
@@ -39,26 +39,26 @@ public abstract class ResourcePackProfileMixin {
     @Inject(method = "isRequired", at = @At("HEAD"), cancellable = true)
     public void unrequireManuallyDisabledServerPacks(CallbackInfoReturnable<Boolean> cir) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled
-                && this.getSource() == ResourcePackSource.SERVER
+                && this.getPackSource() == PackSource.SERVER
                 && SkyBlockPackManager.isServerPackManuallyDisabled(this.getId())) {
             cir.setReturnValue(false);
         }
     }
 
-    @Inject(method = "getPosition", at = @At("HEAD"), cancellable = true)
-    public void unfixServerPackPosition(CallbackInfoReturnable<ResourcePackPosition> cir) {
+    @Inject(method = "selectionConfig", at = @At("HEAD"), cancellable = true)
+    public void unfixServerPackPosition(CallbackInfoReturnable<PackSelectionConfig> cir) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled
-                && this.getSource() == ResourcePackSource.SERVER) {
-            boolean required = this.position.required() && !SkyBlockPackManager.isServerPackManuallyDisabled(this.getId());
-            cir.setReturnValue(new ResourcePackPosition(required, ResourcePackProfile.InsertionPosition.BOTTOM, false));
+                && this.getPackSource() == PackSource.SERVER) {
+            boolean required = this.selectionConfig.required() && !SkyBlockPackManager.isServerPackManuallyDisabled(this.getId());
+            cir.setReturnValue(new PackSelectionConfig(required, Pack.Position.BOTTOM, false));
         }
     }
     //?} else {
-    /*@Inject(method = "isAlwaysEnabled", at = @At("HEAD"), cancellable = true)
+    /*@Inject(method = "isRequired", at = @At("HEAD"), cancellable = true)
     public void unrequireManuallyDisabledServerPacks(CallbackInfoReturnable<Boolean> cir) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled
-                && this.getSource() == ResourcePackSource.SERVER
-                && SkyBlockPackManager.isServerPackManuallyDisabled(this.getName())) {
+                && this.getPackSource() == PackSource.SERVER
+                && SkyBlockPackManager.isServerPackManuallyDisabled(this.getId())) {
             cir.setReturnValue(false);
         }
     }

@@ -1,8 +1,8 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager;
-import net.minecraft.client.gui.screen.pack.ResourcePackOrganizer;
-import net.minecraft.resource.ResourcePackSource;
+import net.minecraft.client.gui.screens.packs.PackSelectionModel;
+import net.minecraft.server.packs.repository.PackSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,29 +12,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(targets = "net.minecraft.client.gui.screen.pack.ResourcePackOrganizer$AbstractPack")
+@Mixin(targets = "net.minecraft.client.gui.screens.packs.PackSelectionModel$EntryBase")
 public abstract class ResourcePackOrganizerPackMixin {
 
-    @Shadow public abstract String getName();
+    @Shadow public abstract String getId();
 
-    @Shadow public abstract ResourcePackSource getSource();
+    @Shadow public abstract PackSource getPackSource();
 
-    @Inject(method = "isAlwaysEnabled", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "isRequired", at = @At("HEAD"), cancellable = true)
     private void skyblockm$allowDisableServerPack(CallbackInfoReturnable<Boolean> cir) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled
-                && this.getSource() == ResourcePackSource.SERVER) {
+                && this.getPackSource() == PackSource.SERVER) {
             cir.setReturnValue(false);
         }
     }
 
-    @Inject(method = "toggle", at = @At("HEAD"))
+    @Inject(method = "toggleSelection", at = @At("HEAD"))
     private void skyblockm$trackManualServerPackToggle(CallbackInfo ci) {
-        if (this.getSource() == ResourcePackSource.SERVER) {
-            boolean currentlyEnabled = ((ResourcePackOrganizer.Pack) (Object) this).isEnabled();
+        if (this.getPackSource() == PackSource.SERVER) {
+            boolean currentlyEnabled = ((PackSelectionModel.Entry) (Object) this).isSelected();
             if (currentlyEnabled) {
-                SkyBlockPackManager.markServerPackManuallyDisabled(this.getName());
+                SkyBlockPackManager.markServerPackManuallyDisabled(this.getId());
             } else {
-                SkyBlockPackManager.unmarkServerPackManuallyDisabled(this.getName());
+                SkyBlockPackManager.unmarkServerPackManuallyDisabled(this.getId());
             }
         }
     }

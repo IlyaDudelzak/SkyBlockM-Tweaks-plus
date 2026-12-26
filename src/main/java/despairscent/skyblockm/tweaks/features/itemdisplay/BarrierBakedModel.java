@@ -1,18 +1,22 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
 //? if >=1.21.8 {
-
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
+//? if >=26.1 {
+/*import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+*///?} else {
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.world.level.BlockAndTintGetter;
+//?}
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.BlockRenderLayer;
-import net.minecraft.client.render.model.BlockStateModel;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
-
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.state.BlockState;
 import java.util.function.Predicate;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -20,27 +24,27 @@ import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 public class BarrierBakedModel extends WrapperBlockStateModel {
 
     //? if >=1.21.11 {
-    private static final BlockRenderLayer DEFAULT_CUTOUT_LAYER = BlockRenderLayer.CUTOUT;
+    private static final ChunkSectionLayer DEFAULT_CUTOUT_LAYER = ChunkSectionLayer.CUTOUT;
     //?} else {
-    /*private static final BlockRenderLayer DEFAULT_CUTOUT_LAYER = BlockRenderLayer.CUTOUT_MIPPED;
+    /*private static final ChunkSectionLayer DEFAULT_CUTOUT_LAYER = ChunkSectionLayer.CUTOUT_MIPPED;
     *///?}
 
     public BarrierBakedModel(BlockStateModel base) {
         super(base);
     }
 
-    private static BlockRenderLayer toBlockRenderLayer(byte layerId) {
+    private static ChunkSectionLayer toBlockRenderLayer(byte layerId) {
         if (layerId == PreBakedQuad.LAYER_TRANSLUCENT) {
-            return BlockRenderLayer.TRANSLUCENT;
+            return ChunkSectionLayer.TRANSLUCENT;
         }
         if (layerId == PreBakedQuad.LAYER_SOLID) {
-            return BlockRenderLayer.SOLID;
+            return ChunkSectionLayer.SOLID;
         }
         return DEFAULT_CUTOUT_LAYER;
     }
 
     @Override
-    public void emitQuads(QuadEmitter emitter, BlockRenderView blockView, BlockPos pos, BlockState state, Random random, Predicate<Direction> cullTest) {
+    public void emitQuads(QuadEmitter emitter, BlockAndTintGetter blockView, BlockPos pos, BlockState state, RandomSource random, Predicate<Direction> cullTest) {
         if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
             super.emitQuads(emitter, blockView, pos, state, random, cullTest);
             return;
@@ -66,7 +70,11 @@ public class BarrierBakedModel extends WrapperBlockStateModel {
                     int base = q * PreBakedQuad.FLOATS_PER_QUAD;
 
                     emitter.fromBakedQuad(sourceQuads[q]);
+                    //? if >=26.1 {
+                    /*emitter.chunkLayer(toBlockRenderLayer(layerId));
+                    *///?} else {
                     emitter.renderLayer(toBlockRenderLayer(layerId));
+                    //?}
                     emitter.ambientOcclusion(TriState.FALSE);
 
                     emitter.pos(0, coords[base],     coords[base + 1],  coords[base + 2]);
@@ -132,8 +140,7 @@ public class BarrierBakedModel extends WrapperBlockStateModel {
     }
 }
 //?} else {
-/*
-import net.fabricmc.fabric.api.renderer.v1.Renderer;
+/*import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
 import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
 import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
@@ -141,12 +148,11 @@ import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.fabricmc.fabric.api.util.TriState;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockRenderView;
-
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.block.state.BlockState;
 import java.util.function.Supplier;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -190,7 +196,7 @@ public class BarrierBakedModel extends ForwardingBakedModel {
         }
     }
 
-    public static boolean isSpriteTranslucent(net.minecraft.client.texture.Sprite sprite) {
+    public static boolean isSpriteTranslucent(net.minecraft.client.renderer.texture.TextureAtlasSprite sprite) {
         return SpriteTranslucencyCache.isTranslucent(sprite);
     }
 
@@ -205,7 +211,7 @@ public class BarrierBakedModel extends ForwardingBakedModel {
     }
 
     @Override
-    public void emitBlockQuads(BlockRenderView blockView, BlockState state, BlockPos pos, Supplier<Random> randomSupplier, RenderContext context) {
+    public void emitBlockQuads(BlockAndTintGetter blockView, BlockState state, BlockPos pos, Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
             super.emitBlockQuads(blockView, state, pos, randomSupplier, context);
             return;

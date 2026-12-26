@@ -2,7 +2,6 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator.components;
 
 import com.google.gson.*;
 import com.google.gson.annotations.SerializedName;
-
 import java.io.Serializable;
 import java.lang.reflect.Type;
 

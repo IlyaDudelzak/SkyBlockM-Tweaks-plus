@@ -4,8 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import despairscent.skyblockm.tweaks.ModUtils;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-
+import net.minecraft.client.Minecraft;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
@@ -57,9 +56,9 @@ public class BackendApiClient {
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElseGet(() -> {
                     try {
-                        MinecraftClient client = MinecraftClient.getInstance();
-                        if (client != null && client.getGameVersion() != null) {
-                            return client.getGameVersion();
+                        Minecraft client = Minecraft.getInstance();
+                        if (client != null && client.getLaunchedVersion() != null) {
+                            return client.getLaunchedVersion();
                         }
                     } catch (Throwable ignored) {}
                     return "unknown";
@@ -70,9 +69,9 @@ public class BackendApiClient {
 
         JsonObject body = new JsonObject();
         try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client != null && client.getSession() != null) {
-                String username = client.getSession().getUsername();
+            Minecraft client = Minecraft.getInstance();
+            if (client != null && client.getUser() != null) {
+                String username = client.getUser().getName();
                 if (username != null && !username.isBlank()) {
                     body.addProperty("username", username);
                 }

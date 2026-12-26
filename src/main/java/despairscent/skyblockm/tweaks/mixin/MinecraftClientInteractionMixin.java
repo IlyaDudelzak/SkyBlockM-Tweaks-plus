@@ -1,23 +1,20 @@
 package despairscent.skyblockm.tweaks.mixin;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayHitboxConfig;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.network.ClientPlayerInteractionManager;
-import net.minecraft.client.option.GameOptions;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-//? if <1.21.8 {
-/*import org.objectweb.asm.Opcodes;
-*///?}
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -26,115 +23,121 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+//? if <1.21.8 {
+/*import org.objectweb.asm.Opcodes;
+*///?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public class MinecraftClientInteractionMixin {
 
-    @Shadow public HitResult crosshairTarget;
-    @Shadow public ClientPlayerEntity player;
-    @Shadow public Screen currentScreen;
-    @Shadow protected int attackCooldown;
-    @Shadow private int itemUseCooldown;
-    @Shadow public ClientPlayerInteractionManager interactionManager;
-    @Shadow @Final public GameOptions options;
+    @Shadow public HitResult hitResult;
+    @Shadow public LocalPlayer player;
+    @Shadow protected int missTime;
+    @Shadow private int rightClickDelay;
+    @Shadow public MultiPlayerGameMode gameMode;
+    @Shadow @Final public Options options;
 
-    @Inject(method = "doAttack", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void redirectAttackToBlock(CallbackInfoReturnable<Boolean> cir) {
-        if (PhantomKnowledgeBookModule.isSelected((MinecraftClient) (Object) this)) {
+        if (PhantomKnowledgeBookModule.isSelected((Minecraft) (Object) this)) {
             cir.setReturnValue(false);
             return;
         }
-        if (this.attackCooldown > 0 && this.currentScreen == null && WrenchCooldownBypass.isEnabled() && this.player != null) {
-            if (WrenchCooldownBypass.isWrenchStack(this.player.getMainHandStack())) {
-                this.attackCooldown = 0;
+        if (this.missTime > 0 && ModUtils.getScreen((Minecraft) (Object) this) == null && WrenchCooldownBypass.isEnabled() && this.player != null) {
+            if (WrenchCooldownBypass.isWrenchStack(this.player.getMainHandItem())) {
+                this.missTime = 0;
             }
         }
         if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
-            if (this.crosshairTarget instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof DisplayEntity.ItemDisplayEntity display) {
-                BlockPos pos = display.getBlockPos();
-                this.crosshairTarget = new BlockHitResult(entityHit.getPos(), Direction.UP, pos, false);
+            if (this.hitResult instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof Display.ItemDisplay display) {
+                BlockPos pos = display.blockPosition();
+                this.hitResult = new BlockHitResult(entityHit.getLocation(), Direction.UP, pos, false);
             }
         }
     }
 
-    @Inject(method = "doAttack", at = @At("TAIL"))
+    @Inject(method = "startAttack", at = @At("TAIL"))
     private void clearWrenchAttackCooldown(CallbackInfoReturnable<Boolean> cir) {
-        if (this.attackCooldown > 0 && this.currentScreen == null && WrenchCooldownBypass.isEnabled() && this.player != null) {
-            if (WrenchCooldownBypass.isWrenchStack(this.player.getMainHandStack())) {
-                this.attackCooldown = 0;
+        if (this.missTime > 0 && ModUtils.getScreen((Minecraft) (Object) this) == null && WrenchCooldownBypass.isEnabled() && this.player != null) {
+            if (WrenchCooldownBypass.isWrenchStack(this.player.getMainHandItem())) {
+                this.missTime = 0;
             }
         }
     }
 
-    @Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void clearWrenchBlockBreakingAttackCooldown(boolean breaking, CallbackInfo ci) {
-        if (PhantomKnowledgeBookModule.isSelected((MinecraftClient) (Object) this)) {
-            if (this.interactionManager != null) {
-                this.interactionManager.cancelBlockBreaking();
+        if (PhantomKnowledgeBookModule.isSelected((Minecraft) (Object) this)) {
+            if (this.gameMode != null) {
+                this.gameMode.stopDestroyBlock();
             }
             ci.cancel();
             return;
         }
-        if (breaking && this.attackCooldown > 0 && this.currentScreen == null && WrenchCooldownBypass.isEnabled() && this.player != null) {
-            if (WrenchCooldownBypass.isWrenchStack(this.player.getMainHandStack())) {
-                this.attackCooldown = 0;
+        if (breaking && this.missTime > 0 && ModUtils.getScreen((Minecraft) (Object) this) == null && WrenchCooldownBypass.isEnabled() && this.player != null) {
+            if (WrenchCooldownBypass.isWrenchStack(this.player.getMainHandItem())) {
+                this.missTime = 0;
             }
         }
     }
 
-    @Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void redirectInteractToBlock(CallbackInfo ci) {
-        if (PhantomKnowledgeBookModule.isSelected((MinecraftClient) (Object) this)) {
-            this.itemUseCooldown = 4;
-            PhantomKnowledgeBookModule.onRightClick((MinecraftClient) (Object) this);
+        if (PhantomKnowledgeBookModule.isSelected((Minecraft) (Object) this)) {
+            this.rightClickDelay = 4;
+            PhantomKnowledgeBookModule.onRightClick((Minecraft) (Object) this);
             ci.cancel();
             return;
         }
         if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
-            if (this.crosshairTarget instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof DisplayEntity.ItemDisplayEntity display) {
-                BlockPos pos = display.getBlockPos();
-                this.crosshairTarget = new BlockHitResult(entityHit.getPos(), Direction.UP, pos, false);
+            if (this.hitResult instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof Display.ItemDisplay display) {
+                BlockPos pos = display.blockPosition();
+                this.hitResult = new BlockHitResult(entityHit.getLocation(), Direction.UP, pos, false);
             }
         }
     }
 
-    @Inject(method = "doItemPick", at = @At("HEAD"), cancellable = true)
+    //? if >=26.1 {
+    /*@Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true)
+    *///?} else {
+    @Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true)
+    //?}
     private void blockPickItemOnPhantomBook(CallbackInfo ci) {
-        if (PhantomKnowledgeBookModule.isSelected((MinecraftClient) (Object) this)) {
+        if (PhantomKnowledgeBookModule.isSelected((Minecraft) (Object) this)) {
             ci.cancel();
         }
     }
 
     //? if >=1.21.8 {
-    @Redirect(method = "handleInputEvents",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/PlayerInventory;setSelectedSlot(I)V"))
-    private void deselectPhantomOnHotbarKey(PlayerInventory inventory, int slot) {
+    @Redirect(method = "handleKeybinds",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V"))
+    private void deselectPhantomOnHotbarKey(Inventory inventory, int slot) {
         PhantomKnowledgeBookModule.deselect();
         inventory.setSelectedSlot(slot);
     }
     //?} else {
-    /*@Redirect(method = "handleInputEvents",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/entity/player/PlayerInventory;selectedSlot:I", opcode = Opcodes.PUTFIELD))
-    private void deselectPhantomOnHotbarKey(PlayerInventory inventory, int slot) {
+    /*@Redirect(method = "handleKeybinds",
+            at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/player/Inventory;selected:I", opcode = Opcodes.PUTFIELD))
+    private void deselectPhantomOnHotbarKey(Inventory inventory, int slot) {
         PhantomKnowledgeBookModule.deselect();
-        inventory.selectedSlot = slot;
+        inventory.selected = slot;
     }
     *///?}
 
-    @Inject(method = "handleInputEvents",
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/option/GameOptions;swapHandsKey:Lnet/minecraft/client/option/KeyBinding;"))
+    @Inject(method = "handleKeybinds",
+            at = @At(value = "FIELD", target = "Lnet/minecraft/client/Options;keySwapOffhand:Lnet/minecraft/client/KeyMapping;"))
     private void consumeSwapAndDropOnPhantomBook(CallbackInfo ci) {
-        if (PhantomKnowledgeBookModule.isSelected((MinecraftClient) (Object) this)) {
+        if (PhantomKnowledgeBookModule.isSelected((Minecraft) (Object) this)) {
             boolean swapPressed = false;
-            while (this.options.swapHandsKey.wasPressed()) {
+            while (this.options.keySwapOffhand.consumeClick()) {
                 swapPressed = true;
             }
             if (swapPressed) {
-                PhantomKnowledgeBookModule.onSwapHandsKey((MinecraftClient) (Object) this);
+                PhantomKnowledgeBookModule.onSwapHandsKey((Minecraft) (Object) this);
             }
-            while (this.options.dropKey.wasPressed()) {
+            while (this.options.keyDrop.consumeClick()) {
             }
         }
     }

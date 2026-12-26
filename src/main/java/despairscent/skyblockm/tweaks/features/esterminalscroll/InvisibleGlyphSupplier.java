@@ -1,12 +1,11 @@
 package despairscent.skyblockm.tweaks.features.esterminalscroll;
 
 //? if >=1.21.11 {
-import net.minecraft.client.font.BakedGlyph;
-import net.minecraft.client.font.GlyphMetrics;
-import net.minecraft.client.font.TextDrawable;
-import net.minecraft.text.Style;
-
+import com.mojang.blaze3d.font.GlyphInfo;
 import java.util.function.Supplier;
+import net.minecraft.client.gui.font.TextRenderable;
+import net.minecraft.client.gui.font.glyphs.BakedGlyph;
+import net.minecraft.network.chat.Style;
 
 public class InvisibleGlyphSupplier implements Supplier<BakedGlyph> {
     private final Supplier<BakedGlyph> originalSupplier;
@@ -31,12 +30,12 @@ public class InvisibleGlyphSupplier implements Supplier<BakedGlyph> {
         }
 
         @Override
-        public GlyphMetrics getMetrics() {
-            return original.getMetrics();
+        public GlyphInfo info() {
+            return original.info();
         }
 
         @Override
-        public TextDrawable.DrawnGlyphRect create(float x, float y, int color, int shadowColor, Style style, float boldOffset, float shadowOffset) {
+        public TextRenderable.Styled createGlyph(float x, float y, int color, int shadowColor, Style style, float boldOffset, float shadowOffset) {
             return null;
         }
     }

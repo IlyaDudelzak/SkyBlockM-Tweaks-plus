@@ -1,17 +1,16 @@
 package despairscent.skyblockm.tweaks.config;
-import despairscent.skyblockm.tweaks.ModUtils;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import me.shedaniel.clothconfig2.api.AbstractConfigListEntry;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 import static despairscent.skyblockm.tweaks.ModUtils.i18n;
@@ -23,7 +22,7 @@ public class ClothConfigImplementation {
                 .setParentScreen(parent)
                 .setTitle(i18n("config.base.title"));
 
-        Text moduleSetupText = i18n("config.base.moduleSetup");
+        Component moduleSetupText = i18n("config.base.moduleSetup");
 
         // ==========================================
         // 1. ЗАПЕКАНИЕ И РЕНДЕР (Главная категория)
@@ -219,20 +218,20 @@ public class ClothConfigImplementation {
                         .setDefaultValue(Config.DEFAULT.esTerminalScroll.wheel)
                         .setSaveConsumer(value -> CONFIG.esTerminalScroll.wheel = value)
                         .build(),
-                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.wheelModifier"), InputUtil.Type.KEYSYM.createFromCode(CONFIG.esTerminalScroll.wheelModifier))
+                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.wheelModifier"), despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(CONFIG.esTerminalScroll.wheelModifier))
                         .setAllowModifiers(false)
-                        .setDefaultValue(InputUtil.Type.KEYSYM.createFromCode(Config.DEFAULT.esTerminalScroll.wheelModifier))
-                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.wheelModifier = value.getCode())
+                        .setDefaultValue(despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(Config.DEFAULT.esTerminalScroll.wheelModifier))
+                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.wheelModifier = value.getValue())
                         .build(),
-                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.keyUp"), InputUtil.Type.KEYSYM.createFromCode(CONFIG.esTerminalScroll.keyUp))
+                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.keyUp"), despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(CONFIG.esTerminalScroll.keyUp))
                         .setAllowModifiers(false)
-                        .setDefaultValue(InputUtil.Type.KEYSYM.createFromCode(Config.DEFAULT.esTerminalScroll.keyUp))
-                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.keyUp = value.getCode())
+                        .setDefaultValue(despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(Config.DEFAULT.esTerminalScroll.keyUp))
+                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.keyUp = value.getValue())
                         .build(),
-                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.keyDown"), InputUtil.Type.KEYSYM.createFromCode(CONFIG.esTerminalScroll.keyDown))
+                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.keyDown"), despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(CONFIG.esTerminalScroll.keyDown))
                         .setAllowModifiers(false)
-                        .setDefaultValue(InputUtil.Type.KEYSYM.createFromCode(Config.DEFAULT.esTerminalScroll.keyDown))
-                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.keyDown = value.getCode())
+                        .setDefaultValue(despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(Config.DEFAULT.esTerminalScroll.keyDown))
+                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.keyDown = value.getValue())
                         .build(),
                 builder.entryBuilder().startIntField(i18n("config.esTerminalScroll.actionLimitWheel"), CONFIG.esTerminalScroll.actionLimitWheel)
                         .setTooltip(i18n("config.esTerminalScroll.actionLimitWheel.tooltip"))
@@ -244,11 +243,11 @@ public class ClothConfigImplementation {
                         .setDefaultValue(Config.DEFAULT.esTerminalScroll.actionLimitKey)
                         .setSaveConsumer(value -> CONFIG.esTerminalScroll.actionLimitKey = value)
                         .build(),
-                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.boostKey"), InputUtil.Type.KEYSYM.createFromCode(CONFIG.esTerminalScroll.boostKey))
+                builder.entryBuilder().startKeyCodeField(i18n("config.esTerminalScroll.boostKey"), despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(CONFIG.esTerminalScroll.boostKey))
                         .setTooltip(i18n("config.esTerminalScroll.boostKey.tooltip"))
                         .setAllowModifiers(false)
-                        .setDefaultValue(InputUtil.Type.KEYSYM.createFromCode(Config.DEFAULT.esTerminalScroll.boostKey))
-                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.boostKey = value.getCode())
+                        .setDefaultValue(despairscent.skyblockm.tweaks.ModUtils.keyboardInputType().getOrCreate(Config.DEFAULT.esTerminalScroll.boostKey))
+                        .setKeySaveConsumer(value -> CONFIG.esTerminalScroll.boostKey = value.getValue())
                         .build(),
                 builder.entryBuilder().startEnumSelector(i18n("config.esTerminalScroll.boostKeyType"), Config.EsTerminalScrollBoostKeyType.class, CONFIG.esTerminalScroll.boostKeyType)
                         .setTooltip(i18n("config.esTerminalScroll.boostKeyType.tooltip"))

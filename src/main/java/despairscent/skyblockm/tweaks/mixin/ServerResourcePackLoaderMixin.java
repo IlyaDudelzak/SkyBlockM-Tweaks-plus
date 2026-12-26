@@ -2,12 +2,6 @@ package despairscent.skyblockm.tweaks.mixin;
 
 //? if >=1.20.2 {
 import despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.resource.server.ReloadScheduler;
-import net.minecraft.client.resource.server.ServerResourcePackLoader;
-import net.minecraft.resource.ResourcePackProfile;
-import net.minecraft.resource.ResourcePackProvider;
-import net.minecraft.resource.ResourcePackSource;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,30 +10,35 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.server.DownloadedPackSource;
+import net.minecraft.client.resources.server.PackReloadConfig;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.server.packs.repository.RepositorySource;
 
-@Mixin(ServerResourcePackLoader.class)
+@Mixin(DownloadedPackSource.class)
 public abstract class ServerResourcePackLoaderMixin {
 
-    @Shadow @Final private static ResourcePackProvider NOOP_PROVIDER;
+    @Shadow @Final private static RepositorySource EMPTY_SOURCE;
 
-    @Shadow @Final MinecraftClient client;
+    @Shadow @Final Minecraft minecraft;
 
-    @Shadow private ResourcePackProvider packProvider;
+    @Shadow private RepositorySource packSource;
 
-    @Shadow @Nullable private ReloadScheduler.ReloadContext reloadContext;
+    @Shadow @Nullable private PackReloadConfig.Callbacks pendingReload;
 
-    @Shadow private ResourcePackSource packSource;
+    @Shadow private PackSource packType;
 
-    @Shadow private List<ResourcePackProfile> toProfiles(List<ReloadScheduler.PackInfo> packs) {
+    @Shadow private List<Pack> loadRequestedPacks(List<PackReloadConfig.IdAndPath> packs) {
         throw new AssertionError();
     }
 
-    @Shadow private static ResourcePackProvider getPackProvider(List<ResourcePackProfile> profiles) {
+    @Shadow private static RepositorySource configureSource(List<Pack> profiles) {
         throw new AssertionError();
     }
 
@@ -54,33 +53,33 @@ public abstract class ServerResourcePackLoaderMixin {
     @Nullable
     private Path skyblockm$deferredPackPath = null;
 
-    @Inject(method = "reload", at = @At("HEAD"), cancellable = true)
-    private void skyblockm$onServerPackReload(ReloadScheduler.ReloadContext context, CallbackInfo ci) {
+    @Inject(method = "startReload", at = @At("HEAD"), cancellable = true)
+    private void skyblockm$onServerPackReload(PackReloadConfig.Callbacks context, CallbackInfo ci) {
         if (context == null) return;
 
-        List<ReloadScheduler.PackInfo> packs = context.getPacks();
+        List<PackReloadConfig.IdAndPath> packs = context.packsToLoad();
 
         // On disconnect (packs empty), if SkyBlockM was promoted to persistent file/SkyBlockM.zip
         // and no temporary server pack is mounted, skip reloading so SkyBlockM.zip stays loaded without flicker.
         if (packs.isEmpty()) {
-            if (this.skyblockm$promotedToLocal && this.packProvider == NOOP_PROVIDER) {
+            if (this.skyblockm$promotedToLocal && this.packSource == EMPTY_SOURCE) {
                 this.skyblockm$promotedToLocal = false;
-                this.reloadContext = null;
+                this.pendingReload = null;
                 context.onSuccess();
                 ci.cancel();
             }
             return;
         }
 
-        if (this.packSource != ResourcePackSource.SERVER || !SkyBlockPackManager.isServerModeEnabled()) {
+        if (this.packType != PackSource.SERVER || !SkyBlockPackManager.isServerModeEnabled()) {
             this.skyblockm$promotedToLocal = false;
             return;
         }
 
-        List<ReloadScheduler.PackInfo> skyblockPacks = new ArrayList<>();
-        List<ReloadScheduler.PackInfo> otherPacks = new ArrayList<>();
+        List<PackReloadConfig.IdAndPath> skyblockPacks = new ArrayList<>();
+        List<PackReloadConfig.IdAndPath> otherPacks = new ArrayList<>();
 
-        for (ReloadScheduler.PackInfo packInfo : packs) {
+        for (PackReloadConfig.IdAndPath packInfo : packs) {
             if (SkyBlockPackManager.isSkyBlockMPackZip(packInfo.path())) {
                 skyblockPacks.add(packInfo);
             } else {
@@ -93,26 +92,26 @@ public abstract class ServerResourcePackLoaderMixin {
             return;
         }
 
-        ReloadScheduler.PackInfo latestSkyBlockPack = skyblockPacks.get(skyblockPacks.size() - 1);
+        PackReloadConfig.IdAndPath latestSkyBlockPack = skyblockPacks.get(skyblockPacks.size() - 1);
         boolean promoted = SkyBlockPackManager.promoteServerPackToLocal(
-                this.client, latestSkyBlockPack.id(), latestSkyBlockPack.path()
+                this.minecraft, latestSkyBlockPack.id(), latestSkyBlockPack.path()
         );
 
         if (promoted) {
             this.skyblockm$deferredPackId = null;
             this.skyblockm$deferredPackPath = null;
-            this.reloadContext = context;
+            this.pendingReload = context;
 
             if (otherPacks.isEmpty()) {
-                this.packProvider = NOOP_PROVIDER;
+                this.packSource = EMPTY_SOURCE;
                 this.skyblockm$promotedToLocal = true;
             } else {
-                List<ResourcePackProfile> otherProfiles = this.toProfiles(otherPacks);
-                this.packProvider = otherProfiles != null ? getPackProvider(otherProfiles) : NOOP_PROVIDER;
+                List<Pack> otherProfiles = this.loadRequestedPacks(otherPacks);
+                this.packSource = otherProfiles != null ? configureSource(otherProfiles) : EMPTY_SOURCE;
                 this.skyblockm$promotedToLocal = false;
             }
 
-            this.client.reloadResources();
+            this.minecraft.reloadResourcePacks();
             ci.cancel();
         } else {
             // Fallback (e.g. Windows file lock on outdated SkyBlockM.zip):
@@ -120,7 +119,7 @@ public abstract class ServerResourcePackLoaderMixin {
             this.skyblockm$deferredPackId = latestSkyBlockPack.id();
             this.skyblockm$deferredPackPath = latestSkyBlockPack.path();
             this.skyblockm$promotedToLocal = false;
-            SkyBlockPackManager.disablePackWithoutReload(this.client);
+            SkyBlockPackManager.disablePackWithoutReload(this.minecraft);
         }
     }
 
@@ -132,10 +131,10 @@ public abstract class ServerResourcePackLoaderMixin {
             this.skyblockm$deferredPackId = null;
             this.skyblockm$deferredPackPath = null;
 
-            if (SkyBlockPackManager.promoteServerPackToLocal(this.client, id, path)) {
-                this.packProvider = NOOP_PROVIDER;
+            if (SkyBlockPackManager.promoteServerPackToLocal(this.minecraft, id, path)) {
+                this.packSource = EMPTY_SOURCE;
                 this.skyblockm$promotedToLocal = true;
-                this.client.reloadResources();
+                this.minecraft.reloadResourcePacks();
             }
         }
     }

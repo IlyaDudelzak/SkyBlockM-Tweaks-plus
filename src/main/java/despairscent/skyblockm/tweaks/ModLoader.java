@@ -3,7 +3,6 @@ package despairscent.skyblockm.tweaks;
 import despairscent.skyblockm.tweaks.features.itemdisplay.BarrierModelPlugin;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.GameMenuCalculatorButton;import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearReactorDetectorModule;import despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager;
-
 import despairscent.skyblockm.tweaks.config.Config;
 import despairscent.skyblockm.tweaks.features.compactgenome.CompactGenomeModule;
 import despairscent.skyblockm.tweaks.features.esterminalscroll.EsTerminalScrollModule;
@@ -11,9 +10,9 @@ import despairscent.skyblockm.tweaks.features.inventorydesyncfix.InventoryDesync
 import net.fabricmc.api.ClientModInitializer;
 //? if <1.21.8 {
 /*import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
-import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.level.block.Blocks;
 *///?}
-import net.minecraft.block.Blocks;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
@@ -21,7 +20,7 @@ public class ModLoader implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        net.minecraft.client.MinecraftClient currentClient = net.minecraft.client.MinecraftClient.getInstance();
+        net.minecraft.client.Minecraft currentClient = net.minecraft.client.Minecraft.getInstance();
         if (currentClient != null) {
             despairscent.skyblockm.tweaks.ModUtils.CLIENT = currentClient;
         }
@@ -38,44 +37,74 @@ public class ModLoader implements ClientModInitializer {
 
         net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(new despairscent.skyblockm.tweaks.features.itemdisplay.BarrierModelPlugin());
         //? if <1.21.8 {
-        /*BlockRenderLayerMap.INSTANCE.putBlock(Blocks.BARRIER, RenderLayer.getCutoutMipped());
+        /*BlockRenderLayerMap.INSTANCE.putBlock(Blocks.BARRIER, RenderType.cutoutMipped());
         *///?}
 
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            //? if >=26.1 {
+            /*dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("sbm_baking_stats")
+                .executes(ctx -> {
+                    for (String line : ItemDisplayBakingManager.buildDiagnosticsReport()) {
+                        ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.literal(line));
+                    }
+                    return 1;
+                }));
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("sbm_baking_inspect")
+                .executes(ctx -> {
+                    for (String line : ItemDisplayBakingManager.buildInspectNearbyReport()) {
+                        ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.literal(line));
+                    }
+                    return 1;
+                }));
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("sbm_update")
+                .executes(ctx -> {
+                    despairscent.skyblockm.tweaks.features.updater.UpdateChecker.openUpdatePromptFromCommand(net.minecraft.client.Minecraft.getInstance());
+                    return 1;
+                }));
+            *///?} else {
             dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_baking_stats")
                 .executes(ctx -> {
                     for (String line : ItemDisplayBakingManager.buildDiagnosticsReport()) {
-                        ctx.getSource().sendFeedback(net.minecraft.text.Text.literal(line));
+                        ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.literal(line));
                     }
                     return 1;
                 }));
             dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_baking_inspect")
                 .executes(ctx -> {
                     for (String line : ItemDisplayBakingManager.buildInspectNearbyReport()) {
-                        ctx.getSource().sendFeedback(net.minecraft.text.Text.literal(line));
+                        ctx.getSource().sendFeedback(net.minecraft.network.chat.Component.literal(line));
                     }
                     return 1;
                 }));
             dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_update")
                 .executes(ctx -> {
-                    despairscent.skyblockm.tweaks.features.updater.UpdateChecker.openUpdatePromptFromCommand(net.minecraft.client.MinecraftClient.getInstance());
+                    despairscent.skyblockm.tweaks.features.updater.UpdateChecker.openUpdatePromptFromCommand(net.minecraft.client.Minecraft.getInstance());
                     return 1;
                 }));
+            //?}
         });
 
-        net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.resource.ResourceType.CLIENT_RESOURCES).registerReloadListener(
+        net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES).registerReloadListener(
             new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener() {
                 @Override
-                public net.minecraft.util.Identifier getFabricId() {
+                //? if >=1.21.11 {
+                public net.minecraft.resources.Identifier getFabricId() {
+                //?} else {
+                /*public net.minecraft.resources.ResourceLocation getFabricId() {
+                *///?}
                     //? if >=1.21 {
-                    return net.minecraft.util.Identifier.of("skyblockm-tweaks", "baking_reload_listener");
+                    //? if >=1.21.11 {
+                    return net.minecraft.resources.Identifier.fromNamespaceAndPath("skyblockm-tweaks", "baking_reload_listener");
                     //?} else {
-                    /*return new net.minecraft.util.Identifier("skyblockm-tweaks", "baking_reload_listener");
+                    /*return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("skyblockm-tweaks", "baking_reload_listener");
+                    *///?}
+                    //?} else {
+                    /*return new net.minecraft.resources.ResourceLocation("skyblockm-tweaks", "baking_reload_listener");
                     *///?}
                 }
 
                 @Override
-                public void reload(net.minecraft.resource.ResourceManager manager) {
+                public void onResourceManagerReload(net.minecraft.server.packs.resources.ResourceManager manager) {
                     ItemDisplayBakingManager.onResourceReload();
                     System.gc();
                 }

@@ -1,11 +1,11 @@
 package despairscent.skyblockm.tweaks.mixininner;
 
 //? if >=1.21.8 {
-import net.minecraft.client.render.item.ItemRenderState;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
 
 public interface IItemRenderStateAccessor {
     int skyblockm$getLayerCount();
-    ItemRenderState.LayerRenderState[] skyblockm$getLayers();
+    ItemStackRenderState.LayerRenderState[] skyblockm$getLayers();
 }
 //?} else {
 /*public interface IItemRenderStateAccessor {

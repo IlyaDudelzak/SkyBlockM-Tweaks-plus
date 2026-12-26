@@ -1,11 +1,10 @@
 package despairscent.skyblockm.tweaks.features.compactgenome;
+
 import despairscent.skyblockm.tweaks.ModUtils;
-
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -51,7 +50,7 @@ public class CompactGenomeModule {
         *///?}
     }
 
-    private static void processTooltip(List<Text> lines) {
+    private static void processTooltip(List<Component> lines) {
         if (!CONFIG.compactGenome.enabled) {
             return;
         }
@@ -93,7 +92,7 @@ public class CompactGenomeModule {
             lines.addAll(start, generateLines(genomeSet, FORMAT));
     }
 
-    private static <G> boolean parseLines(GenomeSet genomeSet, GenomeParser<G> parser, List<Text> lines, int i) {
+    private static <G> boolean parseLines(GenomeSet genomeSet, GenomeParser<G> parser, List<Component> lines, int i) {
         String firstStr = getLiteralNested(lines.get(i + 1), 1);
         String secondStr = getLiteralNested(lines.get(i + 2), 1);
         if (firstStr == null || secondStr == null) {
@@ -113,9 +112,9 @@ public class CompactGenomeModule {
         return true;
     }
 
-    private static List<Text> generateLines(GenomeSet genomeSet, GenomeType<?>[] format) {
-        var lines = new ArrayList<Text>();
-        Text empty = Text.empty();
+    private static List<Component> generateLines(GenomeSet genomeSet, GenomeType<?>[] format) {
+        var lines = new ArrayList<Component>();
+        Component empty = Component.empty();
 
         boolean writingSection = false;
         for (GenomeType<?> type : format) {
@@ -133,14 +132,14 @@ public class CompactGenomeModule {
             writingSection = true;
 
             GenomePair<?> pair = genomeSet.get(type);
-            MutableText line = Text.empty()
-                    .append(GenomeCompacter.get(type).copy().formatted(Formatting.GOLD))
-                    .append(Text.literal(": ").formatted(Formatting.GOLD))
-                    .append(GenomeCompacter.get(type, pair.first()).copy().formatted(Formatting.WHITE));
+            MutableComponent line = Component.empty()
+                    .append(GenomeCompacter.get(type).copy().withStyle(ChatFormatting.GOLD))
+                    .append(Component.literal(": ").withStyle(ChatFormatting.GOLD))
+                    .append(GenomeCompacter.get(type, pair.first()).copy().withStyle(ChatFormatting.WHITE));
             if (pair.first() != pair.second()) {
-                line.append(Text.literal(" (").formatted(Formatting.GRAY))
-                    .append(GenomeCompacter.get(type, pair.second()).copy().formatted(Formatting.GRAY))
-                    .append(Text.literal(")").formatted(Formatting.GRAY));
+                line.append(Component.literal(" (").withStyle(ChatFormatting.GRAY))
+                    .append(GenomeCompacter.get(type, pair.second()).copy().withStyle(ChatFormatting.GRAY))
+                    .append(Component.literal(")").withStyle(ChatFormatting.GRAY));
             }
             lines.add(line);
         }

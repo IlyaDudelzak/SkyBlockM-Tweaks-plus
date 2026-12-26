@@ -1,10 +1,9 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
-import net.minecraft.entity.Entity;
-
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
+import net.minecraft.world.entity.Entity;
 
 public class EntityCullingCompat {
 

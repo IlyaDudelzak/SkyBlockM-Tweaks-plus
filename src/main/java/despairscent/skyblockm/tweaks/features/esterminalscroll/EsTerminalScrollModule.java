@@ -3,8 +3,7 @@ package despairscent.skyblockm.tweaks.features.esterminalscroll;
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -38,7 +37,7 @@ public class EsTerminalScrollModule {
     }
 
     private static boolean sendClick(boolean up, boolean wheel) {
-        if (!(CLIENT.currentScreen instanceof HandledScreen<?> screen)) {
+        if (!(ModUtils.getScreen(CLIENT) instanceof AbstractContainerScreen<?> screen)) {
             return false;
         }
 
@@ -61,7 +60,7 @@ public class EsTerminalScrollModule {
                 tick - lastClickAt > limit :
                 clickedPerTick < Math.max(1, -limit)) {
             boolean boost = ModUtils.isKeyPressed(CONFIG.esTerminalScroll.boostKey) ^ (CONFIG.esTerminalScroll.boostKeyType == Config.EsTerminalScrollBoostKeyType.DEACTIVATE);
-            CLIENT.interactionManager.clickSlot(screen.getScreenHandler().syncId, slot, 0, boost ? SlotActionType.QUICK_MOVE : SlotActionType.PICKUP, CLIENT.player);
+            ModUtils.clickContainerSlot(CLIENT.gameMode, screen.getMenu().containerId, slot, 0, boost ? ModUtils.CLICK_QUICK_MOVE : ModUtils.CLICK_PICKUP, CLIENT.player);
             lastClickAt = tick;
             ++clickedPerTick;
         }

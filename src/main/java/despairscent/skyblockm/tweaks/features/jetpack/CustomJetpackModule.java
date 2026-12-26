@@ -1,13 +1,13 @@
 package despairscent.skyblockm.tweaks.features.jetpack;
 
 import despairscent.skyblockm.tweaks.mixininner.IPlayerEntityJetpackAccess;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.player.PlayerAbilities;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.network.packet.s2c.play.PlayerAbilitiesS2CPacket;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.protocol.game.ClientboundPlayerAbilitiesPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -54,15 +54,15 @@ public final class CustomJetpackModule {
         return isFeatureEnabled() && CONFIG.customJetpack.fixAirMining;
     }
 
-    public static boolean shouldFixAirMining(PlayerEntity player) {
+    public static boolean shouldFixAirMining(Player player) {
         if (!isAirMiningFixEnabled() || player == null) {
             return false;
         }
-        if (player.isSpectator() || player.hasVehicle()) {
+        if (player.isSpectator() || player.isPassenger()) {
             return false;
         }
-        PlayerAbilities abilities = player.getAbilities();
-        return abilities.allowFlying && abilities.flying;
+        Abilities abilities = player.getAbilities();
+        return abilities.mayfly && abilities.flying;
     }
 
     public static double getConfiguredSpeed() {
@@ -76,41 +76,45 @@ public final class CustomJetpackModule {
         if (Double.isNaN(speed) || Double.isInfinite(speed)) {
             return 1.0;
         }
-        return MathHelper.clamp(speed, MIN_SPEED, MAX_SPEED);
+        return Mth.clamp(speed, MIN_SPEED, MAX_SPEED);
     }
 
-    public static boolean canUseCustomJetpack(ClientPlayerEntity player) {
+    public static boolean canUseCustomJetpack(LocalPlayer player) {
         if (!isFeatureEnabled() || player == null) {
             return false;
         }
-        if (player.isSpectator() || player.hasVehicle()) {
+        if (player.isSpectator() || player.isPassenger()) {
             return false;
         }
-        return player.getAbilities().allowFlying;
+        return player.getAbilities().mayfly;
     }
 
-    public static boolean isCreateJetpackModeActive(ClientPlayerEntity player) {
+    public static boolean isCreateJetpackModeActive(LocalPlayer player) {
         if (!isCreateJetpackModeEnabled() || !canUseCustomJetpack(player)) {
             return false;
         }
         if (isGliding(player)) {
             return false;
         }
-        if (CLIENT != null && CLIENT.interactionManager != null && CLIENT.interactionManager.isFlyingLocked()) {
+        //? if >=1.21.11 {
+        if (CLIENT != null && CLIENT.gameMode != null && CLIENT.gameMode.isSpectator()) {
+        //?} else {
+        /*if (CLIENT != null && CLIENT.gameMode != null && CLIENT.gameMode.isAlwaysFlying()) {
+        *///?}
             return false;
         }
         return true;
     }
 
-    public static void onServerAbilitiesUpdate(PlayerAbilitiesS2CPacket packet) {
+    public static void onServerAbilitiesUpdate(ClientboundPlayerAbilitiesPacket packet) {
         if (packet == null) {
             return;
         }
-        lastServerFlySpeed = packet.getFlySpeed();
+        lastServerFlySpeed = packet.getFlyingSpeed();
         hasServerFlySpeed = true;
 
-        ClientPlayerEntity player = CLIENT != null ? CLIENT.player : null;
-        if (!packet.allowFlying() || player == null || !canUseCustomJetpack(player)) {
+        LocalPlayer player = CLIENT != null ? CLIENT.player : null;
+        if (!packet.canFly() || player == null || !canUseCustomJetpack(player)) {
             resetFlightState();
             flySpeedOverridden = false;
             return;
@@ -119,8 +123,8 @@ public final class CustomJetpackModule {
         applyFlySpeed(player, VANILLA_FLY_SPEED * (float) getConfiguredSpeed());
     }
 
-    public static void onConfigChanged(MinecraftClient client) {
-        ClientPlayerEntity player = client != null ? client.player : null;
+    public static void onConfigChanged(Minecraft client) {
+        LocalPlayer player = client != null ? client.player : null;
         if (player == null) {
             resetFlightState();
             return;
@@ -150,7 +154,7 @@ public final class CustomJetpackModule {
         pendingTravelY = Double.NaN;
     }
 
-    public static void onTickMovementHead(ClientPlayerEntity player) {
+    public static void onTickMovementHead(LocalPlayer player) {
         pendingTravelY = Double.NaN;
 
         if (!canUseCustomJetpack(player)) {
@@ -160,7 +164,7 @@ public final class CustomJetpackModule {
         }
 
         if (!hasServerFlySpeed) {
-            lastServerFlySpeed = player.getAbilities().getFlySpeed();
+            lastServerFlySpeed = player.getAbilities().getFlyingSpeed();
             hasServerFlySpeed = true;
         }
 
@@ -172,15 +176,15 @@ public final class CustomJetpackModule {
 
         // Prevent vanilla double-tap Space from toggling creative flight while in Create jetpack mode
         ((IPlayerEntityJetpackAccess) player).skyblockm$resetAbilityResyncCountdown();
-        preTickVelocityY = player.getVelocity().y;
+        preTickVelocityY = player.getDeltaMovement().y;
     }
 
-    public static void onPreSuperTickMovement(ClientPlayerEntity player) {
+    public static void onPreSuperTickMovement(LocalPlayer player) {
         if (!isCreateJetpackModeActive(player)) {
             return;
         }
 
-        PlayerAbilities abilities = player.getAbilities();
+        Abilities abilities = player.getAbilities();
         boolean jumping = isJumping(player);
         boolean sneaking = isSneaking(player);
 
@@ -190,7 +194,7 @@ public final class CustomJetpackModule {
             jumpHoldTicks = 0;
         }
 
-        boolean inDeepWater = player.isSubmergedInWater() || (player.isSwimming() && player.isTouchingWater());
+        boolean inDeepWater = player.isUnderWater() || (player.isSwimming() && player.isInWater());
         if (inDeepWater && !jetpackEngaged) {
             if (abilities.flying) {
                 jetpackEngaged = true;
@@ -199,8 +203,8 @@ public final class CustomJetpackModule {
             }
         }
 
-        boolean onGround = player.isOnGround();
-        boolean climbing = player.isClimbing();
+        boolean onGround = player.onGround();
+        boolean climbing = player.onClimbable();
 
         // Sync if player entered Create jetpack mode while already mid-air flying
         if (!onGround && abilities.flying) {
@@ -213,7 +217,7 @@ public final class CustomJetpackModule {
                 jetpackEngaged = true;
                 if (!abilities.flying) {
                     abilities.flying = true;
-                    player.sendAbilitiesUpdate();
+                    player.onUpdateAbilities();
                 }
             }
         }
@@ -224,7 +228,7 @@ public final class CustomJetpackModule {
         }
 
         double speed = getConfiguredSpeed();
-        double accelScale = MathHelper.clamp(speed, 0.4, 2.5);
+        double accelScale = Mth.clamp(speed, 0.4, 2.5);
         double newVy;
 
         if (jumping && sneaking) {
@@ -252,12 +256,12 @@ public final class CustomJetpackModule {
             applyFlySpeed(player, VANILLA_FLY_SPEED * (float) (speed * COAST_HORIZONTAL_FACTOR));
         }
 
-        Vec3d vel = player.getVelocity();
-        player.setVelocity(vel.x, newVy, vel.z);
+        Vec3 vel = player.getDeltaMovement();
+        player.setDeltaMovement(vel.x, newVy, vel.z);
         pendingTravelY = newVy;
     }
 
-    public static void onAfterPlayerTravel(ClientPlayerEntity player) {
+    public static void onAfterPlayerTravel(LocalPlayer player) {
         if (Double.isNaN(pendingTravelY)) {
             return;
         }
@@ -268,57 +272,57 @@ public final class CustomJetpackModule {
             return;
         }
 
-        Vec3d vel = player.getVelocity();
+        Vec3 vel = player.getDeltaMovement();
         double finalY = player.verticalCollision ? 0.0 : targetY;
-        player.setVelocity(vel.x, finalY, vel.z);
+        player.setDeltaMovement(vel.x, finalY, vel.z);
     }
 
-    public static void onPostTickMovement(ClientPlayerEntity player) {
+    public static void onPostTickMovement(LocalPlayer player) {
         pendingTravelY = Double.NaN;
         if (player == null) {
             return;
         }
-        if (!player.getAbilities().flying || (player.isOnGround() && !isJumping(player))) {
+        if (!player.getAbilities().flying || (player.onGround() && !isJumping(player))) {
             jetpackEngaged = false;
         }
     }
 
-    private static void applyFlySpeed(ClientPlayerEntity player, float targetSpeed) {
-        PlayerAbilities abilities = player.getAbilities();
-        if (Math.abs(abilities.getFlySpeed() - targetSpeed) > 1.0e-5f) {
-            abilities.setFlySpeed(targetSpeed);
+    private static void applyFlySpeed(LocalPlayer player, float targetSpeed) {
+        Abilities abilities = player.getAbilities();
+        if (Math.abs(abilities.getFlyingSpeed() - targetSpeed) > 1.0e-5f) {
+            abilities.setFlyingSpeed(targetSpeed);
         }
         flySpeedOverridden = true;
     }
 
-    private static void restoreServerFlySpeed(ClientPlayerEntity player) {
+    private static void restoreServerFlySpeed(LocalPlayer player) {
         if (!flySpeedOverridden || player == null) {
             return;
         }
         float restore = hasServerFlySpeed ? lastServerFlySpeed : VANILLA_FLY_SPEED;
-        player.getAbilities().setFlySpeed(restore);
+        player.getAbilities().setFlyingSpeed(restore);
         flySpeedOverridden = false;
     }
 
-    private static boolean isJumping(ClientPlayerEntity player) {
+    private static boolean isJumping(LocalPlayer player) {
         //? if >=1.21.3 {
-        return player.input.playerInput.jump();
+        return player.input.keyPresses.jump();
         //?} else {
         /*return player.input.jumping;
         *///?}
     }
 
-    private static boolean isSneaking(ClientPlayerEntity player) {
+    private static boolean isSneaking(LocalPlayer player) {
         //? if >=1.21.3 {
-        return player.input.playerInput.sneak();
+        return player.input.keyPresses.shift();
         //?} else {
-        /*return player.input.sneaking;
+        /*return player.input.shiftKeyDown;
         *///?}
     }
 
-    private static boolean isGliding(ClientPlayerEntity player) {
+    private static boolean isGliding(LocalPlayer player) {
         //? if >=1.21.3 {
-        return player.isGliding();
+        return player.isFallFlying();
         //?} else {
         /*return player.isFallFlying();
         *///?}

@@ -1,22 +1,21 @@
 package despairscent.skyblockm.tweaks.mixin;
 
-//? if >=1.20.5 {
-import net.minecraft.resource.ResourcePackPosition;
-//?}
-import net.minecraft.resource.ResourcePackProfile;
-import net.minecraft.resource.ResourcePackSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
 import java.util.List;
 import java.util.function.Function;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackSource;
+//? if >=1.21 {
+import net.minecraft.server.packs.PackSelectionConfig;
+//?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(ResourcePackProfile.InsertionPosition.class)
+@Mixin(Pack.Position.class)
 public abstract class ResourcePackProfileInsertionPositionMixin {
 
     @Unique
@@ -24,17 +23,17 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
         if (isFixedBottom) {
             return true;
         }
-        if (entry instanceof ResourcePackProfile existing) {
+        if (entry instanceof Pack existing) {
             //? if >=1.20.5 {
             String id = existing.getId();
             //?} else {
-            /*String id = existing.getName();
+            /*String id = existing.getId();
             *///?}
             if ("vanilla".equals(id) || "fabric".equals(id) || id.startsWith("fabric:")) {
                 return true;
             }
-            if (existing.getSource() == ResourcePackSource.BUILTIN
-                    && existing.getInitialPosition() == ResourcePackProfile.InsertionPosition.BOTTOM) {
+            if (existing.getPackSource() == PackSource.BUILT_IN
+                    && existing.getDefaultPosition() == Pack.Position.BOTTOM) {
                 return true;
             }
         }
@@ -44,18 +43,18 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
     //? if >=1.20.5 {
     @Inject(method = "insert", at = @At("HEAD"), cancellable = true)
     public <T> void modifyInsertionPosition(
-            List<T> items, T item, Function<T, ResourcePackPosition> positionGetter,
+            List<T> items, T item, Function<T, PackSelectionConfig> positionGetter,
             boolean listInverted, CallbackInfoReturnable<Integer> cir
     ) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled) {
-            if (item instanceof ResourcePackProfile profile && profile.getSource() == ResourcePackSource.SERVER) {
+            if (item instanceof Pack profile && profile.getPackSource() == PackSource.SERVER) {
                 int insertPos;
                 if (listInverted) {
                     insertPos = items.size();
                     for (int i = items.size() - 1; i >= 0; i--) {
                         T existing = items.get(i);
-                        ResourcePackPosition p = positionGetter.apply(existing);
-                        boolean fixedBottom = p != null && p.fixedPosition() && p.defaultPosition() == ResourcePackProfile.InsertionPosition.BOTTOM;
+                        PackSelectionConfig p = positionGetter.apply(existing);
+                        boolean fixedBottom = p != null && p.fixedPosition() && p.defaultPosition() == Pack.Position.BOTTOM;
                         if (skyblockm$isBaseBottomPack(existing, fixedBottom)) {
                             insertPos = i;
                         } else {
@@ -66,8 +65,8 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
                     insertPos = 0;
                     for (int i = 0; i < items.size(); i++) {
                         T existing = items.get(i);
-                        ResourcePackPosition p = positionGetter.apply(existing);
-                        boolean fixedBottom = p != null && p.fixedPosition() && p.defaultPosition() == ResourcePackProfile.InsertionPosition.BOTTOM;
+                        PackSelectionConfig p = positionGetter.apply(existing);
+                        boolean fixedBottom = p != null && p.fixedPosition() && p.defaultPosition() == Pack.Position.BOTTOM;
                         if (skyblockm$isBaseBottomPack(existing, fixedBottom)) {
                             insertPos = i + 1;
                         } else {
@@ -83,18 +82,18 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
     //?} else {
     /*@Inject(method = "insert", at = @At("HEAD"), cancellable = true)
     public <T> void modifyInsertionPosition(
-            List<T> items, T item, Function<T, ResourcePackProfile> profileGetter,
+            List<T> items, T item, Function<T, Pack> profileGetter,
             boolean listInverted, CallbackInfoReturnable<Integer> cir
     ) {
         if (CONFIG != null && CONFIG.serverPackUnlocker != null && CONFIG.serverPackUnlocker.enabled) {
-            if (item instanceof ResourcePackProfile profile && profile.getSource() == ResourcePackSource.SERVER) {
+            if (item instanceof Pack profile && profile.getPackSource() == PackSource.SERVER) {
                 int insertPos;
                 if (listInverted) {
                     insertPos = items.size();
                     for (int i = items.size() - 1; i >= 0; i--) {
                         T existing = items.get(i);
-                        ResourcePackProfile p = profileGetter.apply(existing);
-                        boolean fixedBottom = p != null && p.isPinned() && p.getInitialPosition() == ResourcePackProfile.InsertionPosition.BOTTOM;
+                        Pack p = profileGetter.apply(existing);
+                        boolean fixedBottom = p != null && p.isFixedPosition() && p.getDefaultPosition() == Pack.Position.BOTTOM;
                         if (skyblockm$isBaseBottomPack(p != null ? p : existing, fixedBottom)) {
                             insertPos = i;
                         } else {
@@ -105,8 +104,8 @@ public abstract class ResourcePackProfileInsertionPositionMixin {
                     insertPos = 0;
                     for (int i = 0; i < items.size(); i++) {
                         T existing = items.get(i);
-                        ResourcePackProfile p = profileGetter.apply(existing);
-                        boolean fixedBottom = p != null && p.isPinned() && p.getInitialPosition() == ResourcePackProfile.InsertionPosition.BOTTOM;
+                        Pack p = profileGetter.apply(existing);
+                        boolean fixedBottom = p != null && p.isFixedPosition() && p.getDefaultPosition() == Pack.Position.BOTTOM;
                         if (skyblockm$isBaseBottomPack(p != null ? p : existing, fixedBottom)) {
                             insertPos = i + 1;
                         } else {

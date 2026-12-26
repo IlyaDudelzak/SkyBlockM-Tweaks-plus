@@ -1,22 +1,23 @@
 package despairscent.skyblockm.tweaks.features.ias;
 
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.screen.ScreenTexts;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import com.mojang.blaze3d.platform.InputConstants;
+import despairscent.skyblockm.tweaks.ModUtils;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.auth.microsoft.MSAuth;
-
 import java.util.UUID;
 import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
+//? if >=26.1 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
+import net.minecraft.client.gui.GuiGraphics;
+//?}
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
 
-/**
- * IAS popup screen for adding or editing a JustMC account (nickname + optional /login password).
- */
 public final class JustMcPopupScreen extends Screen {
 
     @Nullable
@@ -33,7 +34,7 @@ public final class JustMcPopupScreen extends Screen {
     private boolean locked = false;
 
     public JustMcPopupScreen(@Nullable Screen parent, Consumer<Account> handler, @Nullable Account editingAccount) {
-        super(Text.translatable("skyblockm-tweaks.ias.justmc.title"));
+        super(Component.translatable("skyblockm-tweaks.ias.justmc.title"));
         this.parent = parent;
         this.handler = handler;
         if (editingAccount != null) {
@@ -47,11 +48,11 @@ public final class JustMcPopupScreen extends Screen {
 
     @Override
     protected void init() {
-        if (this.parent != null && this.client != null) {
+        if (this.parent != null && this.minecraft != null) {
             //? if >=1.21.11 {
             this.parent.resize(this.width, this.height);
             //?} else {
-            /*this.parent.resize(this.client, this.width, this.height);
+            /*this.parent.resize(this.minecraft, this.width, this.height);
             *///?}
         }
 
@@ -59,82 +60,82 @@ public final class JustMcPopupScreen extends Screen {
         int cy = this.height / 2;
 
         this.nameBox = new JustMcPopupBox(
-                this.textRenderer,
+                this.font,
                 cx - 74,
                 cy - 34,
                 148,
                 20,
                 this.nameBox,
-                Text.translatable("ias.offline.nick"),
+                Component.translatable("ias.offline.nick"),
                 this::done,
                 false
         );
         this.nameBox.setMaxLength(16);
-        this.nameBox.setPlaceholder(Text.literal("Steve").formatted(Formatting.DARK_GRAY));
+        this.nameBox.setHint(Component.literal("Steve").withStyle(ChatFormatting.DARK_GRAY));
 
         boolean wasMasked = this.passwordBox == null || this.passwordBox.isMasked();
         this.passwordBox = new JustMcPopupBox(
-                this.textRenderer,
+                this.font,
                 cx - 74,
                 cy + 6,
                 126,
                 20,
                 this.passwordBox,
-                Text.translatable("skyblockm-tweaks.ias.justmc.password"),
+                Component.translatable("skyblockm-tweaks.ias.justmc.password"),
                 this::done,
                 true
         );
         this.passwordBox.setMaxLength(128);
         this.passwordBox.setMasked(wasMasked);
-        this.passwordBox.setPlaceholder(Text.translatable("skyblockm-tweaks.ias.justmc.password.placeholder").formatted(Formatting.DARK_GRAY));
+        this.passwordBox.setHint(Component.translatable("skyblockm-tweaks.ias.justmc.password.placeholder").withStyle(ChatFormatting.DARK_GRAY));
 
         if (!this.initializedValues) {
             this.initializedValues = true;
             if (!this.initialName.isEmpty()) {
-                this.nameBox.setText(this.initialName);
+                this.nameBox.setValue(this.initialName);
             }
             if (!this.initialPassword.isEmpty()) {
-                this.passwordBox.setText(this.initialPassword);
+                this.passwordBox.setValue(this.initialPassword);
             }
         }
 
-        this.addDrawableChild(this.nameBox);
-        this.addDrawableChild(this.passwordBox);
+        this.addRenderableWidget(this.nameBox);
+        this.addRenderableWidget(this.passwordBox);
 
         this.toggleVisibilityButton = new JustMcPopupButton(
                 cx + 54,
                 cy + 6,
                 20,
                 20,
-                Text.literal(this.passwordBox.isMasked() ? "*" : "Aa"),
+                Component.literal(this.passwordBox.isMasked() ? "*" : "Aa"),
                 btn -> togglePasswordVisibility()
         );
         updateVisibilityButton();
-        this.addDrawableChild(this.toggleVisibilityButton);
+        this.addRenderableWidget(this.toggleVisibilityButton);
 
         this.doneButton = new JustMcPopupButton(
                 cx - 75,
                 cy + 57,
                 74,
                 20,
-                ScreenTexts.DONE,
+                CommonComponents.GUI_DONE,
                 btn -> done()
         );
         this.doneButton.color(1.0f, 0.5f, 0.5f, true);
-        this.addDrawableChild(this.doneButton);
+        this.addRenderableWidget(this.doneButton);
 
         JustMcPopupButton cancelButton = new JustMcPopupButton(
                 cx + 1,
                 cy + 57,
                 74,
                 20,
-                ScreenTexts.CANCEL,
-                btn -> close()
+                CommonComponents.GUI_CANCEL,
+                btn -> onClose()
         );
         cancelButton.color(1.0f, 1.0f, 1.0f, true);
-        this.addDrawableChild(cancelButton);
+        this.addRenderableWidget(cancelButton);
 
-        this.nameBox.setChangedListener(s -> updateValidation(false));
+        this.nameBox.setResponder(s -> updateValidation(false));
         this.setInitialFocus(this.nameBox);
         updateValidation(true);
     }
@@ -152,10 +153,10 @@ public final class JustMcPopupScreen extends Screen {
             return;
         }
         boolean masked = this.passwordBox.isMasked();
-        this.toggleVisibilityButton.setMessage(Text.literal(masked ? "*" : "Aa"));
+        this.toggleVisibilityButton.setMessage(Component.literal(masked ? "*" : "Aa"));
         this.toggleVisibilityButton.color(masked ? 0.85f : 1.0f, masked ? 0.85f : 0.9f, masked ? 0.95f : 0.6f, true);
         this.toggleVisibilityButton.setTooltipWithDelay(
-                Tooltip.of(Text.translatable(masked
+                Tooltip.create(Component.translatable(masked
                         ? "skyblockm-tweaks.ias.justmc.password.show"
                         : "skyblockm-tweaks.ias.justmc.password.hide")),
                 250
@@ -164,7 +165,7 @@ public final class JustMcPopupScreen extends Screen {
 
     private boolean isAltHeld() {
         //? if >=1.21.11 {
-        return this.client != null && this.client.isAltPressed();
+        return this.minecraft != null && this.minecraft.hasAltDown();
         //?} else {
         /*return Screen.hasAltDown();
         *///?}
@@ -196,10 +197,10 @@ public final class JustMcPopupScreen extends Screen {
             this.toggleVisibilityButton.active = true;
         }
 
-        String value = this.nameBox.getText();
+        String value = this.nameBox.getValue();
         if (value.isBlank()) {
             this.doneButton.active = false;
-            this.doneButton.setTooltipWithDelay(Tooltip.of(Text.translatable("ias.offline.nick.blank")), 0);
+            this.doneButton.setTooltipWithDelay(Tooltip.create(Component.translatable("ias.offline.nick.blank")), 0);
             this.doneButton.color(1.0f, 0.5f, 0.5f, instant);
             return;
         }
@@ -210,7 +211,7 @@ public final class JustMcPopupScreen extends Screen {
             this.doneButton.active = altHeld;
             this.doneButton.color(altHeld ? 0.75f : 1.0f, altHeld ? 0.75f : 1.0f, altHeld ? 0.25f : 0.5f, instant);
             this.doneButton.setTooltipWithDelay(
-                    Tooltip.of(Text.translatable("ias.offline.nick.short", Text.translatable("key.keyboard.left.alt"))),
+                    Tooltip.create(Component.translatable("ias.offline.nick.short", Component.translatable("key.keyboard.left.alt"))),
                     0
             );
             return;
@@ -220,7 +221,7 @@ public final class JustMcPopupScreen extends Screen {
             this.doneButton.active = altHeld;
             this.doneButton.color(altHeld ? 0.75f : 1.0f, altHeld ? 0.75f : 1.0f, altHeld ? 0.25f : 0.5f, instant);
             this.doneButton.setTooltipWithDelay(
-                    Tooltip.of(Text.translatable("ias.offline.nick.long", Text.translatable("key.keyboard.left.alt"))),
+                    Tooltip.create(Component.translatable("ias.offline.nick.long", Component.translatable("key.keyboard.left.alt"))),
                     0
             );
             return;
@@ -232,7 +233,7 @@ public final class JustMcPopupScreen extends Screen {
                 this.doneButton.active = altHeld;
                 this.doneButton.color(altHeld ? 0.75f : 1.0f, altHeld ? 0.75f : 1.0f, altHeld ? 0.25f : 0.5f, instant);
                 this.doneButton.setTooltipWithDelay(
-                        Tooltip.of(Text.translatable("ias.offline.nick.chars", Character.toString(cp), Text.translatable("key.keyboard.left.alt"))),
+                        Tooltip.create(Component.translatable("ias.offline.nick.chars", Character.toString(cp), Component.translatable("key.keyboard.left.alt"))),
                         0
                 );
                 return;
@@ -255,11 +256,11 @@ public final class JustMcPopupScreen extends Screen {
         if (this.nameBox == null || this.locked) {
             return;
         }
-        String name = this.nameBox.getText();
+        String name = this.nameBox.getValue();
         if (name.isBlank()) {
             return;
         }
-        String password = this.passwordBox != null ? this.passwordBox.getText().trim() : "";
+        String password = this.passwordBox != null ? this.passwordBox.getValue().trim() : "";
 
         boolean validMojangNick = name.length() >= 3 && name.length() <= 16;
         if (validMojangNick) {
@@ -283,7 +284,7 @@ public final class JustMcPopupScreen extends Screen {
         this.locked = true;
         updateValidation(false);
 
-        if (this.client == null) {
+        if (this.minecraft == null) {
             IasIntegration.clearEditingAccount();
             this.handler.accept(IasIntegration.createJustMcAccount(name, null, password));
             return;
@@ -293,25 +294,25 @@ public final class JustMcPopupScreen extends Screen {
             UUID skinUuid = profile != null ? profile.uuid() : null;
             IasIntegration.clearEditingAccount();
             this.handler.accept(IasIntegration.createJustMcAccount(name, skinUuid, password));
-        }, this.client);
+        }, this.minecraft);
     }
 
     //? if >=1.21.11 {
     @Override
-    public boolean keyPressed(net.minecraft.client.input.KeyInput input) {
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent input) {
         int key = input.key();
         boolean result = super.keyPressed(input);
-        if (key == GLFW.GLFW_KEY_LEFT_ALT || key == GLFW.GLFW_KEY_RIGHT_ALT) {
+        if (key == InputConstants.KEY_LALT || key == InputConstants.KEY_RALT) {
             updateValidation(false);
         }
         return result;
     }
 
     @Override
-    public boolean keyReleased(net.minecraft.client.input.KeyInput input) {
+    public boolean keyReleased(net.minecraft.client.input.KeyEvent input) {
         int key = input.key();
         boolean result = super.keyReleased(input);
-        if (key == GLFW.GLFW_KEY_LEFT_ALT || key == GLFW.GLFW_KEY_RIGHT_ALT) {
+        if (key == InputConstants.KEY_LALT || key == InputConstants.KEY_RALT) {
             updateValidation(false);
         }
         return result;
@@ -320,7 +321,7 @@ public final class JustMcPopupScreen extends Screen {
     /*@Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         boolean result = super.keyPressed(keyCode, scanCode, modifiers);
-        if (keyCode == GLFW.GLFW_KEY_LEFT_ALT || keyCode == GLFW.GLFW_KEY_RIGHT_ALT) {
+        if (keyCode == InputConstants.KEY_LALT || keyCode == InputConstants.KEY_RALT) {
             updateValidation(false);
         }
         return result;
@@ -329,21 +330,69 @@ public final class JustMcPopupScreen extends Screen {
     @Override
     public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
         boolean result = super.keyReleased(keyCode, scanCode, modifiers);
-        if (keyCode == GLFW.GLFW_KEY_LEFT_ALT || keyCode == GLFW.GLFW_KEY_RIGHT_ALT) {
+        if (keyCode == InputConstants.KEY_LALT || keyCode == InputConstants.KEY_RALT) {
             updateValidation(false);
         }
         return result;
     }
     *///?}
 
+    //? if >=26.1 {
+    /*@Override
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(context, mouseX, mouseY, delta);
+
+        context.pose().pushMatrix();
+        context.pose().scale(2.0f, 2.0f);
+        context.centeredText(this.font, this.title, this.width / 4, this.height / 4 - 38, 0xFFFFFFFF);
+        context.pose().popMatrix();
+
+        int cx = this.width / 2;
+        int cy = this.height / 2;
+        if (this.nameBox != null) {
+            context.centeredText(this.font, this.nameBox.getMessage(), cx, cy - 46, 0xFFFFFFFF);
+        }
+        if (this.passwordBox != null) {
+            context.centeredText(this.font, this.passwordBox.getMessage(), cx, cy - 6, 0xFFFFFFFF);
+        }
+        context.centeredText(
+                this.font,
+                Component.translatable("skyblockm-tweaks.ias.justmc.hint").withStyle(ChatFormatting.GRAY),
+                cx,
+                cy + 34,
+                0xFFAAAAAA
+        );
+    }
+
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        if (this.parent != null) {
+            this.parent.extractRenderStateWithTooltipAndSubtitles(context, 0, 0, delta);
+            context.nextStratum();
+            context.fill(0, 0, this.width, this.height, 0x80000000);
+        } else {
+            super.extractBackground(context, mouseX, mouseY, delta);
+        }
+        drawPopupFrame(context);
+    }
+
+    private void drawPopupFrame(GuiGraphicsExtractor context) {
+        int cx = this.width / 2;
+        int cy = this.height / 2;
+        int bg = 0xF8202030;
+        context.fill(cx - 80, cy - 80, cx + 80, cy + 80, bg);
+        context.fill(cx - 79, cy - 81, cx + 79, cy - 80, bg);
+        context.fill(cx - 79, cy + 80, cx + 79, cy + 81, bg);
+    }
+    *///?} else {
+    @Override
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         //? if <1.21.8 {
         /*if (this.parent != null) {
-            context.getMatrices().push();
-            context.getMatrices().translate(0.0f, 0.0f, -1000.0f);
+            context.pose().pushPose();
+            context.pose().translate(0.0f, 0.0f, -1000.0f);
             this.parent.render(context, 0, 0, delta);
-            context.getMatrices().pop();
+            context.pose().popPose();
         }
         *///?}
         //? if <1.20.4 {
@@ -352,28 +401,28 @@ public final class JustMcPopupScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
 
         //? if >=1.21.8 {
-        context.getMatrices().pushMatrix();
-        context.getMatrices().scale(2.0f, 2.0f);
-        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 4, this.height / 4 - 38, 0xFFFFFFFF);
-        context.getMatrices().popMatrix();
+        context.pose().pushMatrix();
+        context.pose().scale(2.0f, 2.0f);
+        context.drawCenteredString(this.font, this.title, this.width / 4, this.height / 4 - 38, 0xFFFFFFFF);
+        context.pose().popMatrix();
         //?} else {
-        /*context.getMatrices().push();
-        context.getMatrices().scale(2.0f, 2.0f, 2.0f);
-        context.drawCenteredTextWithShadow(this.textRenderer, this.title, this.width / 4, this.height / 4 - 38, 0xFFFFFFFF);
-        context.getMatrices().pop();
+        /*context.pose().pushPose();
+        context.pose().scale(2.0f, 2.0f, 2.0f);
+        context.drawCenteredString(this.font, this.title, this.width / 4, this.height / 4 - 38, 0xFFFFFFFF);
+        context.pose().popPose();
         *///?}
 
         int cx = this.width / 2;
         int cy = this.height / 2;
         if (this.nameBox != null) {
-            context.drawCenteredTextWithShadow(this.textRenderer, this.nameBox.getMessage(), cx, cy - 46, 0xFFFFFFFF);
+            context.drawCenteredString(this.font, this.nameBox.getMessage(), cx, cy - 46, 0xFFFFFFFF);
         }
         if (this.passwordBox != null) {
-            context.drawCenteredTextWithShadow(this.textRenderer, this.passwordBox.getMessage(), cx, cy - 6, 0xFFFFFFFF);
+            context.drawCenteredString(this.font, this.passwordBox.getMessage(), cx, cy - 6, 0xFFFFFFFF);
         }
-        context.drawCenteredTextWithShadow(
-                this.textRenderer,
-                Text.translatable("skyblockm-tweaks.ias.justmc.hint").formatted(Formatting.GRAY),
+        context.drawCenteredString(
+                this.font,
+                Component.translatable("skyblockm-tweaks.ias.justmc.hint").withStyle(ChatFormatting.GRAY),
                 cx,
                 cy + 34,
                 0xFFAAAAAA
@@ -382,11 +431,15 @@ public final class JustMcPopupScreen extends Screen {
 
     //? if >=1.20.4 {
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float delta) {
         if (this.parent != null) {
             //? if >=1.21.8 {
-            this.parent.renderWithTooltip(context, 0, 0, delta);
-            context.createNewRootLayer();
+            //? if >=1.21.11 {
+            this.parent.renderWithTooltipAndSubtitles(context, 0, 0, delta);
+            //?} else {
+            /*this.parent.renderWithTooltip(context, 0, 0, delta);
+            *///?}
+            context.nextStratum();
             //?}
             context.fill(0, 0, this.width, this.height, 0x80000000);
         } else {
@@ -396,7 +449,7 @@ public final class JustMcPopupScreen extends Screen {
     }
     //?} else {
     /*@Override
-    public void renderBackground(DrawContext context) {
+    public void renderBackground(GuiGraphics context) {
         if (this.parent != null) {
             context.fill(0, 0, this.width, this.height, 0x80000000);
         } else {
@@ -406,7 +459,7 @@ public final class JustMcPopupScreen extends Screen {
     }
     *///?}
 
-    private void drawPopupFrame(DrawContext context) {
+    private void drawPopupFrame(GuiGraphics context) {
         int cx = this.width / 2;
         int cy = this.height / 2;
         int bg = 0xF8202030;
@@ -414,12 +467,13 @@ public final class JustMcPopupScreen extends Screen {
         context.fill(cx - 79, cy - 81, cx + 79, cy - 80, bg);
         context.fill(cx - 79, cy + 80, cx + 79, cy + 81, bg);
     }
+    //?}
 
     @Override
-    public void close() {
+    public void onClose() {
         IasIntegration.clearEditingAccount();
-        if (this.client != null) {
-            this.client.setScreen(this.parent);
+        if (this.minecraft != null) {
+            ModUtils.setScreen(this.minecraft, this.parent);
         }
     }
 }

@@ -1,20 +1,28 @@
 package despairscent.skyblockm.tweaks.features.adblocker;
 
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.ModelDataHelper;
-import net.minecraft.client.gui.hud.ChatHudLine;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.text.TextColor;
-import net.minecraft.text.TextContent;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+//? if >=26.1 {
+/*import net.minecraft.client.multiplayer.chat.GuiMessage;
+*///?} else {
+import net.minecraft.client.GuiMessage;
+//?}
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentContents;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?}
+//? if <1.21.11 {
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
 
 public class AdBlockerState {
     private static final long TRAILING_EMPTY_TIMEOUT_MS = 1000L;
@@ -24,9 +32,13 @@ public class AdBlockerState {
             Pattern.compile(".*\\d+[^\\p{L}\\d]*ещ[ёе]$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     //? if <=1.20.4 {
-    /*private static final Identifier SPACE_FONT_ID = new Identifier("minecraft", "space");
+    /*private static final ResourceLocation SPACE_FONT_ID = new ResourceLocation("minecraft", "space");
     *///?} else {
-    private static final Identifier SPACE_FONT_ID = Identifier.of("minecraft", "space");
+    //? if >=1.21.11 {
+    private static final Identifier SPACE_FONT_ID = Identifier.fromNamespaceAndPath("minecraft", "space");
+    //?} else {
+    /*private static final ResourceLocation SPACE_FONT_ID = ResourceLocation.fromNamespaceAndPath("minecraft", "space");
+    *///?}
     //?}
 
     private static boolean blocking = false;
@@ -34,7 +46,7 @@ public class AdBlockerState {
     private static long blockNextIfEmptyAtMs = 0L;
     private static int blockCount = 0;
 
-    public static boolean processMessage(Text message, List<ChatHudLine> messages, Runnable resetAction) {
+    public static boolean processMessage(Component message, List<GuiMessage> messages, Runnable resetAction) {
         if (message == null) {
             return false;
         }
@@ -48,7 +60,7 @@ public class AdBlockerState {
         return processMessage(message.getString(), messages, resetAction);
     }
 
-    public static boolean processMessage(String text, List<ChatHudLine> messages, Runnable resetAction) {
+    public static boolean processMessage(String text, List<GuiMessage> messages, Runnable resetAction) {
         if (text == null) {
             return false;
         }
@@ -91,7 +103,11 @@ public class AdBlockerState {
         return false;
     }
 
+    //? if >=1.21.11 {
     public static boolean isAdFont(Identifier font) {
+    //?} else {
+    /*public static boolean isAdFont(ResourceLocation font) {
+    *///?}
         if (font == null) {
             return false;
         }
@@ -106,7 +122,11 @@ public class AdBlockerState {
         return "viabridge".equals(ns) && (path.startsWith("low/advertising/") || path.endsWith("/ads"));
     }
 
+    //? if >=1.21.11 {
     public static boolean isGuiAdFont(Identifier font) {
+    //?} else {
+    /*public static boolean isGuiAdFont(ResourceLocation font) {
+    *///?}
         if (font == null) {
             return false;
         }
@@ -118,7 +138,11 @@ public class AdBlockerState {
         return "viabridge".equals(ns) && path.endsWith("/ads");
     }
 
+    //? if >=1.21.11 {
     private static boolean isChatAdvertisingFont(Identifier font) {
+    //?} else {
+    /*private static boolean isChatAdvertisingFont(ResourceLocation font) {
+    *///?}
         if (font == null) {
             return false;
         }
@@ -127,7 +151,11 @@ public class AdBlockerState {
         return "advertising".equals(ns) || ("viabridge".equals(ns) && path.startsWith("low/advertising/"));
     }
 
+    //? if >=1.21.11 {
     private static boolean isShowcaseFont(Identifier font) {
+    //?} else {
+    /*private static boolean isShowcaseFont(ResourceLocation font) {
+    *///?}
         if (font == null) {
             return false;
         }
@@ -142,21 +170,25 @@ public class AdBlockerState {
         return false;
     }
 
-    public static boolean usesChatAdvertisingFont(Text text) {
+    public static boolean usesChatAdvertisingFont(Component text) {
         return text != null && hasMatchingFont(text, Style.EMPTY, false);
     }
 
-    public static boolean hasGuiAdFont(Text text) {
+    public static boolean hasGuiAdFont(Component text) {
         return text != null && hasMatchingFont(text, Style.EMPTY, true);
     }
 
-    private static boolean hasMatchingFont(Text node, Style inheritedStyle, boolean guiOnly) {
-        Style effective = node.getStyle().withParent(inheritedStyle);
+    private static boolean hasMatchingFont(Component node, Style inheritedStyle, boolean guiOnly) {
+        Style effective = node.getStyle().applyTo(inheritedStyle);
+        //? if >=1.21.11 {
         Identifier font = getFontId(effective);
+        //?} else {
+        /*ResourceLocation font = getFontId(effective);
+        *///?}
         if (guiOnly ? isGuiAdFont(font) : isChatAdvertisingFont(font)) {
             return true;
         }
-        for (Text sibling : node.getSiblings()) {
+        for (Component sibling : node.getSiblings()) {
             if (hasMatchingFont(sibling, effective, guiOnly)) {
                 return true;
             }
@@ -164,22 +196,26 @@ public class AdBlockerState {
         return false;
     }
 
-    public static Text stripGuiAdTitle(Text title) {
+    public static Component stripGuiAdTitle(Component title) {
         if (title == null || !hasGuiAdFont(title)) {
             return title;
         }
         return stripGuiAdNode(title, Style.EMPTY);
     }
 
-    private static Text stripGuiAdNode(Text node, Style inheritedStyle) {
-        Style effective = node.getStyle().withParent(inheritedStyle);
+    private static Component stripGuiAdNode(Component node, Style inheritedStyle) {
+        Style effective = node.getStyle().applyTo(inheritedStyle);
+        //? if >=1.21.11 {
         Identifier effectiveFont = getFontId(effective);
+        //?} else {
+        /*ResourceLocation effectiveFont = getFontId(effective);
+        *///?}
 
         //? if >=1.21.11 {
         if (isAdPlayerObject(node, effective)) {
-            MutableText container = Text.empty().setStyle(node.getStyle());
-            container.append(Text.literal("\uF828").setStyle(withSpaceFont(Style.EMPTY)));
-            for (Text sibling : node.getSiblings()) {
+            MutableComponent container = Component.empty().setStyle(node.getStyle());
+            container.append(Component.literal("\uF828").setStyle(withSpaceFont(Style.EMPTY)));
+            for (Component sibling : node.getSiblings()) {
                 container.append(stripGuiAdNode(sibling, effective));
             }
             return container;
@@ -187,11 +223,11 @@ public class AdBlockerState {
         //?}
 
         if (isShowcaseFont(effectiveFont) && !isPosterColor(effective)) {
-            String literal = getLiteralString(node.getContent());
+            String literal = getLiteralString(node.getContents());
             if (literal != null && !literal.isEmpty()) {
-                MutableText container = Text.empty().setStyle(node.getStyle());
+                MutableComponent container = Component.empty().setStyle(node.getStyle());
                 appendMaskedShowcaseText(container, literal);
-                for (Text sibling : node.getSiblings()) {
+                for (Component sibling : node.getSiblings()) {
                     container.append(stripGuiAdNode(sibling, effective));
                 }
                 return container;
@@ -202,14 +238,14 @@ public class AdBlockerState {
             return node;
         }
 
-        MutableText copy = node.copyContentOnly().setStyle(node.getStyle());
-        for (Text sibling : node.getSiblings()) {
+        MutableComponent copy = node.plainCopy().setStyle(node.getStyle());
+        for (Component sibling : node.getSiblings()) {
             copy.append(stripGuiAdNode(sibling, effective));
         }
         return copy;
     }
 
-    private static void appendMaskedShowcaseText(MutableText target, String literal) {
+    private static void appendMaskedShowcaseText(MutableComponent target, String literal) {
         StringBuilder keepBuf = new StringBuilder();
         StringBuilder spaceBuf = new StringBuilder();
         Style spaceStyle = withSpaceFont(Style.EMPTY);
@@ -218,13 +254,13 @@ public class AdBlockerState {
             char c = literal.charAt(i);
             if (c == ' ' || c == '<') {
                 if (spaceBuf.length() > 0) {
-                    target.append(Text.literal(spaceBuf.toString()).setStyle(spaceStyle));
+                    target.append(Component.literal(spaceBuf.toString()).setStyle(spaceStyle));
                     spaceBuf.setLength(0);
                 }
                 keepBuf.append(c);
             } else {
                 if (keepBuf.length() > 0) {
-                    target.append(Text.literal(keepBuf.toString()));
+                    target.append(Component.literal(keepBuf.toString()));
                     keepBuf.setLength(0);
                 }
                 // Every showcase glyph is square with height=1 -> advance = +2px (\uF822 in minecraft:space)
@@ -232,15 +268,15 @@ public class AdBlockerState {
             }
         }
         if (keepBuf.length() > 0) {
-            target.append(Text.literal(keepBuf.toString()));
+            target.append(Component.literal(keepBuf.toString()));
         }
         if (spaceBuf.length() > 0) {
-            target.append(Text.literal(spaceBuf.toString()).setStyle(spaceStyle));
+            target.append(Component.literal(spaceBuf.toString()).setStyle(spaceStyle));
         }
     }
 
     public static boolean isAdShowcasePlayerHead(ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !stack.isOf(Items.PLAYER_HEAD)) {
+        if (stack == null || stack.isEmpty() || !stack.is(Items.PLAYER_HEAD)) {
             return false;
         }
         int cmd = ModelDataHelper.getCustomModelData(stack);
@@ -250,18 +286,18 @@ public class AdBlockerState {
     }
 
     //? if >=1.21.11 {
-    private static boolean isAdPlayerObject(Text node, Style effectiveStyle) {
-        if (!(node.getContent() instanceof net.minecraft.text.ObjectTextContent obj)) {
+    private static boolean isAdPlayerObject(Component node, Style effectiveStyle) {
+        if (!(node.getContents() instanceof net.minecraft.network.chat.contents.ObjectContents obj)) {
             return false;
         }
-        if (!(obj.contents() instanceof net.minecraft.text.object.PlayerTextObjectContents)) {
+        if (!(obj.contents() instanceof net.minecraft.network.chat.contents.objects.PlayerSprite)) {
             return false;
         }
         TextColor color = effectiveStyle.getColor();
         if (color == null) {
             return false;
         }
-        int red = (color.getRgb() >> 16) & 0xFF;
+        int red = (color.getValue() >> 16) & 0xFF;
         // SHOWCASE_PLAYER (128) + pose (0..31) + place * 32:
         // place 0 = right card (128..159), place 1 = left card (160..191)
         // place 2 = /cosmetics poster (192..223), place 3 = /donate tiles (224..255)
@@ -274,14 +310,18 @@ public class AdBlockerState {
         if (color == null) {
             return false;
         }
-        int red = (color.getRgb() >> 16) & 0xFF;
+        int red = (color.getValue() >> 16) & 0xFF;
         return red == 253;
     }
 
+    //? if >=1.21.11 {
     private static Identifier getFontId(Style style) {
+    //?} else {
+    /*private static ResourceLocation getFontId(Style style) {
+    *///?}
         //? if >=1.21.11 {
-        net.minecraft.text.StyleSpriteSource fontSource = style.getFont();
-        return fontSource instanceof net.minecraft.text.StyleSpriteSource.Font fontImpl ? fontImpl.id() : null;
+        net.minecraft.network.chat.FontDescription fontSource = style.getFont();
+        return fontSource instanceof net.minecraft.network.chat.FontDescription.Resource fontImpl ? fontImpl.id() : null;
         //?} else {
         /*return style.getFont();
         *///?}
@@ -289,20 +329,20 @@ public class AdBlockerState {
 
     private static Style withSpaceFont(Style style) {
         //? if >=1.21.11 {
-        return style.withFont(new net.minecraft.text.StyleSpriteSource.Font(SPACE_FONT_ID));
+        return style.withFont(new net.minecraft.network.chat.FontDescription.Resource(SPACE_FONT_ID));
         //?} else {
         /*return style.withFont(SPACE_FONT_ID);
         *///?}
     }
 
-    private static String getLiteralString(TextContent content) {
+    private static String getLiteralString(ComponentContents content) {
         //? if <=1.20.1 {
-        /*if (content instanceof net.minecraft.text.LiteralTextContent literal) {
-            return literal.string();
+        /*if (content instanceof net.minecraft.network.chat.contents.LiteralContents literal) {
+            return literal.text();
         }
         *///?} else {
-        if (content instanceof net.minecraft.text.PlainTextContent plain) {
-            return plain.string();
+        if (content instanceof net.minecraft.network.chat.contents.PlainTextContents plain) {
+            return plain.text();
         }
         //?}
         return null;
@@ -352,7 +392,7 @@ public class AdBlockerState {
         return false;
     }
 
-    private static void removeLeadingEmptyLine(List<ChatHudLine> messages, Runnable resetAction) {
+    private static void removeLeadingEmptyLine(List<GuiMessage> messages, Runnable resetAction) {
         if (messages != null && !messages.isEmpty()) {
             try {
                 if (cleanLine(messages.get(0).content().getString()).isEmpty()) {

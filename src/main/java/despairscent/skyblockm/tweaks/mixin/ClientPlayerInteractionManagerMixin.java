@@ -1,10 +1,10 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerInteractionManager;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -12,30 +12,30 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(ClientPlayerInteractionManager.class)
+@Mixin(MultiPlayerGameMode.class)
 public class ClientPlayerInteractionManagerMixin {
 
     @Shadow
     @Final
-    private MinecraftClient client;
+    private Minecraft minecraft;
 
     @Shadow
-    private int blockBreakingCooldown;
+    private int destroyDelay;
 
-    @Inject(method = "updateBlockBreakingProgress", at = @At("HEAD"))
+    @Inject(method = "continueDestroyBlock", at = @At("HEAD"))
     private void bypassWrenchBreakCooldownHead(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
-        if (this.blockBreakingCooldown > 0 && WrenchCooldownBypass.isEnabled() && this.client.player != null) {
-            if (WrenchCooldownBypass.isWrenchStack(this.client.player.getMainHandStack())) {
-                this.blockBreakingCooldown = 0;
+        if (this.destroyDelay > 0 && WrenchCooldownBypass.isEnabled() && this.minecraft.player != null) {
+            if (WrenchCooldownBypass.isWrenchStack(this.minecraft.player.getMainHandItem())) {
+                this.destroyDelay = 0;
             }
         }
     }
 
-    @Inject(method = "attackBlock", at = @At("TAIL"))
+    @Inject(method = "startDestroyBlock", at = @At("TAIL"))
     private void bypassWrenchAttackBlockCooldown(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
-        if (this.blockBreakingCooldown > 0 && WrenchCooldownBypass.isEnabled() && this.client.player != null) {
-            if (WrenchCooldownBypass.isWrenchStack(this.client.player.getMainHandStack())) {
-                this.blockBreakingCooldown = 0;
+        if (this.destroyDelay > 0 && WrenchCooldownBypass.isEnabled() && this.minecraft.player != null) {
+            if (WrenchCooldownBypass.isWrenchStack(this.minecraft.player.getMainHandItem())) {
+                this.destroyDelay = 0;
             }
         }
     }

@@ -1,17 +1,16 @@
 package despairscent.skyblockm.tweaks.config;
-import despairscent.skyblockm.tweaks.ModUtils;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import com.google.gson.ExclusionStrategy;
 import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.annotations.SerializedName;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-
+import net.minecraft.network.chat.Component;
 import java.io.FileReader;
 import java.io.FileWriter;
 
@@ -191,7 +190,7 @@ public class Config {
         public int actionLimitWheel = 0;
         public int actionLimitKey = 2;
 
-        public int boostKey = InputUtil.GLFW_KEY_LEFT_SHIFT;
+        public int boostKey = InputConstants.KEY_LSHIFT;
         public EsTerminalScrollBoostKeyType boostKeyType = EsTerminalScrollBoostKeyType.ACTIVATE;
     }
 
@@ -199,9 +198,9 @@ public class Config {
         ACTIVATE(i18n("config.esTerminalScroll.boostKeyType.activate")),
         DEACTIVATE(i18n("config.esTerminalScroll.boostKeyType.deactivate"));
 
-        public final Text optionName;
+        public final Component optionName;
 
-        EsTerminalScrollBoostKeyType(Text optionName) {
+        EsTerminalScrollBoostKeyType(Component optionName) {
             this.optionName = optionName;
         }
     }
@@ -219,9 +218,9 @@ public class Config {
         GITLAB(i18n("config.skyblockPackOptimization.mode.gitlab")),
         SERVER(i18n("config.skyblockPackOptimization.mode.server"));
 
-        public final Text optionName;
+        public final Component optionName;
 
-        AutoLoadMode(Text optionName) {
+        AutoLoadMode(Component optionName) {
             this.optionName = optionName;
         }
     }

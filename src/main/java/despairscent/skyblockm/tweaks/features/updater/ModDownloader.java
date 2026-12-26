@@ -3,7 +3,6 @@ package despairscent.skyblockm.tweaks.features.updater;
 import despairscent.skyblockm.tweaks.ModUtils;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
-
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;

@@ -2,33 +2,46 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.*;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
+//? if >=26.1 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
+import net.minecraft.client.gui.GuiGraphics;
+//?}
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?}
+//? if <1.21.11 {
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
 
 public class NuclearCalculatorScreen extends Screen {
 
     //? if <=1.20.4 {
-    /*private static final Identifier TEXTURE_GENERIC_54 = new Identifier("textures/gui/container/generic_54.png");
-    private static final Identifier TEXTURE_TOP = new Identifier("electricity", "textures/gui/nuclear_reactor.png");
-    private static final Identifier TEXTURE_BOTTOM = new Identifier("electricity", "textures/gui/nuclear_reactor_bottom.png");
+    /*private static final ResourceLocation TEXTURE_GENERIC_54 = new ResourceLocation("textures/gui/container/generic_54.png");
+    private static final ResourceLocation TEXTURE_TOP = new ResourceLocation("electricity", "textures/gui/nuclear_reactor.png");
+    private static final ResourceLocation TEXTURE_BOTTOM = new ResourceLocation("electricity", "textures/gui/nuclear_reactor_bottom.png");
     *///?} else {
-    private static final Identifier TEXTURE_GENERIC_54 = Identifier.of("minecraft", "textures/gui/container/generic_54.png");
-    private static final Identifier TEXTURE_TOP = Identifier.of("electricity", "textures/gui/nuclear_reactor.png");
-    private static final Identifier TEXTURE_BOTTOM = Identifier.of("electricity", "textures/gui/nuclear_reactor_bottom.png");
+    //? if >=1.21.11 {
+    private static final Identifier TEXTURE_GENERIC_54 = Identifier.fromNamespaceAndPath("minecraft", "textures/gui/container/generic_54.png");
+    private static final Identifier TEXTURE_TOP = Identifier.fromNamespaceAndPath("electricity", "textures/gui/nuclear_reactor.png");
+    private static final Identifier TEXTURE_BOTTOM = Identifier.fromNamespaceAndPath("electricity", "textures/gui/nuclear_reactor_bottom.png");
+    //?} else {
+    /*private static final ResourceLocation TEXTURE_GENERIC_54 = ResourceLocation.fromNamespaceAndPath("minecraft", "textures/gui/container/generic_54.png");
+    private static final ResourceLocation TEXTURE_TOP = ResourceLocation.fromNamespaceAndPath("electricity", "textures/gui/nuclear_reactor.png");
+    private static final ResourceLocation TEXTURE_BOTTOM = ResourceLocation.fromNamespaceAndPath("electricity", "textures/gui/nuclear_reactor_bottom.png");
+    *///?}
     //?}
 
     private static final int BACKGROUND_WIDTH = 176;
@@ -70,13 +83,13 @@ public class NuclearCalculatorScreen extends Screen {
     private int tickTimer = 0;
     private boolean neutronReflector = false;
 
-    private ButtonWidget btnStartStop;
-    private ButtonWidget btnReflector;
-    private ButtonWidget btnHeatPreset;
-    private ButtonWidget btnPreheat;
-    private ButtonWidget btnExtract;
-    private ButtonWidget btnInsert;
-    private final ButtonWidget[] btnSlots = new ButtonWidget[3];
+    private Button btnStartStop;
+    private Button btnReflector;
+    private Button btnHeatPreset;
+    private Button btnPreheat;
+    private Button btnExtract;
+    private Button btnInsert;
+    private final Button[] btnSlots = new Button[3];
     private int activeSlotIndex = -1;
     private static int previosActiveSlotIndex = 0;
     private boolean isLoadingSlot = false;
@@ -100,14 +113,14 @@ public class NuclearCalculatorScreen extends Screen {
         }
     }
 
-    public NuclearCalculatorScreen(Text title, Screen parent) {
+    public NuclearCalculatorScreen(Component title, Screen parent) {
         this(title, parent, false);
     }
 
-    public NuclearCalculatorScreen(Text title, Screen parent, boolean fromReactor) {
+    public NuclearCalculatorScreen(Component title, Screen parent, boolean fromReactor) {
         super(title);
         //? if <1.21.11 {
-        /*this.client = net.minecraft.client.MinecraftClient.getInstance();
+        /*this.minecraft = net.minecraft.client.Minecraft.getInstance();
         *///?}
         this.parent = parent;
         this.simulator = new ReactorSimulator(this.grid);
@@ -324,7 +337,7 @@ public class NuclearCalculatorScreen extends Screen {
             this.simulator.recalculateOutput();
         }
         if (btnReflector != null) {
-            btnReflector.setMessage(Text.literal(this.neutronReflector ? "§aОтраж: x4" : "§7Отраж: x1"));
+            btnReflector.setMessage(Component.literal(this.neutronReflector ? "§aОтраж: x4" : "§7Отраж: x1"));
         }
         autoSaveActiveSlot();
     }
@@ -364,7 +377,7 @@ public class NuclearCalculatorScreen extends Screen {
             text = String.format("Выход: %s | Нагрев: %.0f%% (%s)", formattedWatts, heat, deltaStr);
         }
 
-        if (this.textRenderer.getWidth(text) > 162) {
+        if (this.font.width(text) > 162) {
             if (explosion) {
                 text = String.format("%s | §4ВЗРЫВ! (%s)", formattedWatts, deltaStr);
             } else {
@@ -403,7 +416,7 @@ public class NuclearCalculatorScreen extends Screen {
 
     private void updateHeatButtonMessage() {
         if (btnHeatPreset != null) {
-            btnHeatPreset.setMessage(Text.literal(String.format("Ядро: %.0f%%", simulator.getHullHeatPercent())));
+            btnHeatPreset.setMessage(Component.literal(String.format("Ядро: %.0f%%", simulator.getHullHeatPercent())));
         }
     }
 
@@ -427,13 +440,13 @@ public class NuclearCalculatorScreen extends Screen {
         int buttonDistance = btnHeight + buttonSpacing;
 
         // Кнопки взаимодействия с реактором СЛЕВА под палитрой
-        this.btnExtract = this.addDrawableChild(ButtonWidget.builder(Text.literal("Из реактора"),
+        this.btnExtract = this.addRenderableWidget(Button.builder(Component.literal("Из реактора"),
                 btn -> extractFromReactor())
-                .dimensions(panelX, panelBottom, btnWidth, btnHeight).build());
+                .bounds(panelX, panelBottom, btnWidth, btnHeight).build());
 
         panelBottom += buttonDistance;
-        this.btnInsert = this.addDrawableChild(ButtonWidget.builder(Text.literal("В реактор"),
-                btn -> insertIntoReactor()).dimensions(panelX, panelBottom, btnWidth, btnHeight).build());
+        this.btnInsert = this.addRenderableWidget(Button.builder(Component.literal("В реактор"),
+                btn -> insertIntoReactor()).bounds(panelX, panelBottom, btnWidth, btnHeight).build());
 
         // Кнопки 3-х ячеек над окном реактора (вкладки сверху)
         int slotBtnY = Math.max(2, this.guiTop - 22);
@@ -442,10 +455,10 @@ public class NuclearCalculatorScreen extends Screen {
         for (int i = 0; i < 3; i++) {
             final int slotIndex = i;
             int sx = this.guiLeft + i * (slotBtnW + slotSpacing);
-            btnSlots[i] = this.addDrawableChild(ButtonWidget.builder(
+            btnSlots[i] = this.addRenderableWidget(Button.builder(
                     getSlotButtonText(slotIndex),
                     btn -> onSlotButtonClicked(slotIndex)
-            ).dimensions(sx, slotBtnY, slotBtnW, btnHeight).build());
+            ).bounds(sx, slotBtnY, slotBtnW, btnHeight).build());
         }
 
         btnExtract.active = fromReactor;
@@ -460,55 +473,55 @@ public class NuclearCalculatorScreen extends Screen {
         updateSlotButtons();
 
         // Кнопки управления справа от окна реактора
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("Шаг +1с"), btn -> {
+        this.addRenderableWidget(Button.builder(Component.literal("Шаг +1с"), btn -> {
             simulator.tick();
             updateHeatButtonMessage();
-        }).dimensions(btnX, this.guiTop + 18, btnWidth, btnHeight).build());
+        }).bounds(btnX, this.guiTop + 18, btnWidth, btnHeight).build());
 
-        this.btnStartStop = this.addDrawableChild(ButtonWidget.builder(Text.literal(isAutoTicking ? "Стоп" : "Пуск"), btn -> {
+        this.btnStartStop = this.addRenderableWidget(Button.builder(Component.literal(isAutoTicking ? "Стоп" : "Пуск"), btn -> {
             this.isAutoTicking = !this.isAutoTicking;
-            btn.setMessage(Text.literal(isAutoTicking ? "Стоп" : "Пуск"));
-        }).dimensions(btnX, this.guiTop + 40, btnWidth, btnHeight).build());
+            btn.setMessage(Component.literal(isAutoTicking ? "Стоп" : "Пуск"));
+        }).bounds(btnX, this.guiTop + 40, btnWidth, btnHeight).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("Сброс"), btn -> resetHeat())
-                .dimensions(btnX, this.guiTop + 62, btnWidth, btnHeight).build());
+        this.addRenderableWidget(Button.builder(Component.literal("Сброс"), btn -> resetHeat())
+                .bounds(btnX, this.guiTop + 62, btnWidth, btnHeight).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("Очистить"), btn -> clearAll())
-                .dimensions(btnX, this.guiTop + 84, btnWidth, btnHeight).build());
+        this.addRenderableWidget(Button.builder(Component.literal("Очистить"), btn -> clearAll())
+                .bounds(btnX, this.guiTop + 84, btnWidth, btnHeight).build());
 
         // Переключатель отражателя нейтронов (увеличивает выработку энергии в 4 раза)
-        this.btnReflector = this.addDrawableChild(ButtonWidget.builder(
-                Text.literal(this.neutronReflector ? "§aОтраж: x4" : "§7Отраж: x1"),
+        this.btnReflector = this.addRenderableWidget(Button.builder(
+                Component.literal(this.neutronReflector ? "§aОтраж: x4" : "§7Отраж: x1"),
                 btn -> toggleReflector()
-        ).dimensions(btnX, this.guiTop + 106, btnWidth, btnHeight).build());
+        ).bounds(btnX, this.guiTop + 106, btnWidth, btnHeight).build());
 
         // Настройка тепла ядра
-        this.btnHeatPreset = this.addDrawableChild(ButtonWidget.builder(
-                Text.literal(String.format("Ядро: %.0f%%", simulator.getHullHeatPercent())),
+        this.btnHeatPreset = this.addRenderableWidget(Button.builder(
+                Component.literal(String.format("Ядро: %.0f%%", simulator.getHullHeatPercent())),
                 btn -> cycleHeatPreset()
-        ).dimensions(btnX, this.guiTop + 130, btnWidth, btnHeight).build());
+        ).bounds(btnX, this.guiTop + 130, btnWidth, btnHeight).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("-10%"), btn -> adjustHeat(-1000))
-                .dimensions(btnX, this.guiTop + 152, 36, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("-10%"), btn -> adjustHeat(-1000))
+                .bounds(btnX, this.guiTop + 152, 36, 18).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("+10%"), btn -> adjustHeat(1000))
-                .dimensions(btnX + 40, this.guiTop + 152, 36, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("+10%"), btn -> adjustHeat(1000))
+                .bounds(btnX + 40, this.guiTop + 152, 36, 18).build());
 
         // Кнопка автоматического разогрева до 99%
-        this.btnPreheat = this.addDrawableChild(ButtonWidget.builder(
-                Text.literal("§6Разогрев"),
+        this.btnPreheat = this.addRenderableWidget(Button.builder(
+                Component.literal("§6Разогрев"),
                 btn -> optimizeHeating()
-        ).dimensions(btnX, this.guiTop + 174, btnWidth, btnHeight).build());
+        ).bounds(btnX, this.guiTop + 174, btnWidth, btnHeight).build());
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("Назад"), btn -> this.close())
-                .dimensions(btnX, this.guiTop + 198, btnWidth, btnHeight).build());
+        this.addRenderableWidget(Button.builder(Component.literal("Назад"), btn -> this.onClose())
+                .bounds(btnX, this.guiTop + 198, btnWidth, btnHeight).build());
     }
 
     private void optimizeHeating() {
         int currentHeat = simulator.getHullHeat();
         if (currentHeat >= 9900) {
-            if (this.client != null && this.client.player != null) {
-                this.client.player.sendMessage(Text.literal("§e[Калькулятор] Реактор уже разогрет до 99%!"), true);
+            if (this.minecraft != null && this.minecraft.player != null) {
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§e[Калькулятор] Реактор уже разогрет до 99%!"), true);
             }
             return;
         }
@@ -521,8 +534,8 @@ public class NuclearCalculatorScreen extends Screen {
         );
 
         if (!plan.success) {
-            if (this.client != null && this.client.player != null) {
-                this.client.player.sendMessage(Text.literal("§c[Калькулятор] " + plan.message), true);
+            if (this.minecraft != null && this.minecraft.player != null) {
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§c[Калькулятор] " + plan.message), true);
             }
             return;
         }
@@ -542,13 +555,13 @@ public class NuclearCalculatorScreen extends Screen {
         this.isPreheating = true;
         this.preheatTargetHeat = plan.endHeat;
 
-        if (this.client != null && this.client.player != null) {
-            this.client.player.sendMessage(Text.literal(String.format("§a[Разогрев] Установлена схема: §e+%d тепла/с §aза §e%d сек §a(нагрев до §6%.1f%%§a)!",
+        if (this.minecraft != null && this.minecraft.player != null) {
+            ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal(String.format("§a[Разогрев] Установлена схема: §e+%d тепла/с §aза §e%d сек §a(нагрев до §6%.1f%%§a)!",
                     plan.heatPerSecond, plan.seconds, plan.endPercent)), false);
             if (this.fromReactor) {
-                this.client.player.sendMessage(Text.literal("§7Нажмите «В реактор», чтобы загрузить стержни разогрева в реактор."), false);
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§7Нажмите «В реактор», чтобы загрузить стержни разогрева в реактор."), false);
             } else {
-                this.client.player.sendMessage(Text.literal("§7Нажмите «Пуск», чтобы запустить симуляцию разогрева."), false);
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§7Нажмите «Пуск», чтобы запустить симуляцию разогрева."), false);
             }
         }
     }
@@ -566,28 +579,58 @@ public class NuclearCalculatorScreen extends Screen {
                     isAutoTicking = false;
                     isPreheating = false;
                     if (btnStartStop != null) {
-                        btnStartStop.setMessage(Text.literal("Пуск"));
+                        btnStartStop.setMessage(Component.literal("Пуск"));
                     }
-                    if (this.client != null && this.client.player != null) {
-                        this.client.player.sendMessage(Text.literal(String.format("§a[Калькулятор] Разогрев завершён! Нагрев ядра: %.1f%%.", simulator.getHullHeatPercent())), false);
+                    if (this.minecraft != null && this.minecraft.player != null) {
+                        ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal(String.format("§a[Калькулятор] Разогрев завершён! Нагрев ядра: %.1f%%.", simulator.getHullHeatPercent())), false);
                     }
                 } else if (simulator.getHullHeatPercent() >= 100.0) {
                     isAutoTicking = false;
                     isPreheating = false;
                     if (btnStartStop != null) {
-                        btnStartStop.setMessage(Text.literal("Пуск"));
+                        btnStartStop.setMessage(Component.literal("Пуск"));
                     }
                 }
             }
         }
     }
 
-    private void drawTextureRegion(DrawContext context, Identifier texture, int x, int y, float u, float v, int width, int height) {
+    //? if >=26.1 {
+    /*private void drawText(GuiGraphicsExtractor context, Component text, int x, int y, int color) {
+        context.text(this.font, text, x, y, color, false);
+    }
+
+    private void drawItemStack(GuiGraphicsExtractor context, ItemStack stack, int x, int y) {
+        context.item(stack, x, y);
+    }
+
+    private void drawTextureRegion(GuiGraphicsExtractor context, Identifier texture, int x, int y, float u, float v, int width, int height) {
+    *///?} elif >=1.21.11 {
+    private void drawText(GuiGraphics context, Component text, int x, int y, int color) {
+        context.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void drawItemStack(GuiGraphics context, ItemStack stack, int x, int y) {
+        context.renderItem(stack, x, y);
+    }
+
+    private void drawTextureRegion(GuiGraphics context, Identifier texture, int x, int y, float u, float v, int width, int height) {
+    //?} else {
+    /*private void drawText(GuiGraphics context, Component text, int x, int y, int color) {
+        context.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void drawItemStack(GuiGraphics context, ItemStack stack, int x, int y) {
+        context.renderItem(stack, x, y);
+    }
+
+    private void drawTextureRegion(GuiGraphics context, ResourceLocation texture, int x, int y, float u, float v, int width, int height) {
+    *///?}
         //? if <=1.21.1 {
-        /*context.drawTexture(texture, x, y, u, v, width, height, 256, 256);
+        /*context.blit(texture, x, y, u, v, width, height, 256, 256);
         *///?} elif <=1.21.3 {
-        /*context.drawTexture(
-                net.minecraft.client.render.RenderLayer::getGuiTextured,
+        /*context.blit(
+                net.minecraft.client.renderer.RenderType::guiTextured,
                 texture,
                 x, y,
                 u, v,
@@ -595,8 +638,8 @@ public class NuclearCalculatorScreen extends Screen {
                 256, 256
         );
         *///?} else {
-        context.drawTexture(
-                net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED,
+        context.blit(
+                net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,
                 texture,
                 x, y,
                 u, v,
@@ -606,8 +649,13 @@ public class NuclearCalculatorScreen extends Screen {
         //?}
     }
 
+    //? if >=26.1 {
+    /*@Override
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    *///?} else {
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
+    //?}
         // 1. Затемнение фона
         context.fill(0, 0, this.width, this.height, 0x80000000);
 
@@ -623,9 +671,9 @@ public class NuclearCalculatorScreen extends Screen {
 
         // 5. Вывод статуса реактора (цифры тепла и мощности белым текстом в нижней планке)
         String statusText = getStatusText();
-        int textWidth = this.textRenderer.getWidth(statusText);
+        int textWidth = this.font.width(statusText);
         int textX = this.guiLeft + Math.max(7, (176 - textWidth) / 2);
-        context.drawText(this.textRenderer, Text.literal(statusText), textX, this.guiTop + 127, 0xFFFFFFFF, false);
+        drawText(context, Component.literal(statusText), textX, this.guiTop + 127, 0xFFFFFFFF);
 
         // 7. Отрисовка сетки реактора (54 слота)
         int gridStartX = this.guiLeft + 8;
@@ -643,7 +691,7 @@ public class NuclearCalculatorScreen extends Screen {
                 ReactorComponent comp = simGrid[idx];
 
                 if (!stack.isEmpty()) {
-                    context.drawItem(stack, slotX, slotY);
+                    drawItemStack(context, stack, slotX, slotY);
 
                     // Полоска нагрева поверх предмета
                     if (comp != null && comp.getMaxHeat() > 0 && comp.getCurrentHeat() > 0) {
@@ -671,7 +719,7 @@ public class NuclearCalculatorScreen extends Screen {
                         } else {
                             context.fill(slotX, slotY, slotX + 16, slotY + 16, 0x6033FF33);
                             if (stack.isEmpty()) {
-                                context.drawItem(this.cursorStack, slotX, slotY);
+                                drawItemStack(context, this.cursorStack, slotX, slotY);
                             }
                         }
                     } else {
@@ -693,7 +741,7 @@ public class NuclearCalculatorScreen extends Screen {
             int slotY = (r < 3) ? (this.guiTop + 140 + r * SLOT_SIZE) : (this.guiTop + 198);
 
             if (stack != null && !stack.isEmpty()) {
-                context.drawItem(stack, slotX, slotY);
+                drawItemStack(context, stack, slotX, slotY);
             }
 
             if (mouseX >= slotX && mouseX < slotX + 16 && mouseY >= slotY && mouseY < slotY + 16) {
@@ -707,11 +755,15 @@ public class NuclearCalculatorScreen extends Screen {
         int hoveredPaletteSlot = getHoveredPaletteSlot(mouseX, mouseY);
 
         // 10. Отрисовка кнопок
+        //? if >=26.1 {
+        /*super.extractRenderState(context, mouseX, mouseY, delta);
+        *///?} else {
         super.render(context, mouseX, mouseY, delta);
+        //?}
 
         // Отрисовка подсветки активной ячейки
         if (activeSlotIndex >= 0 && activeSlotIndex < 3 && btnSlots[activeSlotIndex] != null) {
-            ButtonWidget activeBtn = btnSlots[activeSlotIndex];
+            Button activeBtn = btnSlots[activeSlotIndex];
             int bx = activeBtn.getX();
             int by = activeBtn.getY();
             int bw = activeBtn.getWidth();
@@ -748,11 +800,15 @@ public class NuclearCalculatorScreen extends Screen {
 
         // 12. Отрисовка удерживаемого "призрака предмета" на курсоре (поверх всего)
         if (!this.cursorStack.isEmpty()) {
-            context.drawItem(this.cursorStack, mouseX - 8, mouseY - 8);
+            drawItemStack(context, this.cursorStack, mouseX - 8, mouseY - 8);
         }
     }
 
-    private void renderPalettePanel(DrawContext context, int mouseX, int mouseY) {
+    //? if >=26.1 {
+    /*private void renderPalettePanel(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+    *///?} else {
+    private void renderPalettePanel(GuiGraphics context, int mouseX, int mouseY) {
+    //?}
         // Фон панели
         context.fill(panelX, panelY, panelX + PANEL_WIDTH, panelY + PANEL_HEIGHT, 0xD0181818);
 
@@ -763,7 +819,7 @@ public class NuclearCalculatorScreen extends Screen {
         context.fill(panelX + PANEL_WIDTH - 1, panelY, panelX + PANEL_WIDTH, panelY + PANEL_HEIGHT, 0xFF373737);
 
         // Заголовок панели
-        context.drawText(this.textRenderer, Text.literal("§6Стержни"), panelX + 7, panelY + 6, 0xFFFFFFFF, false);
+        drawText(context, Component.literal("§6Стержни"), panelX + 7, panelY + 6, 0xFFFFFFFF);
 
         // Сетка 3x6 слотов палитры
         for (int r = 0; r < PALETTE_ROWS; r++) {
@@ -780,7 +836,7 @@ public class NuclearCalculatorScreen extends Screen {
                 context.fill(sx, sy, sx + 16, sy + 16, 0xFF2A2A2A);
 
                 if (entry != null && entry.stack != null && !entry.stack.isEmpty()) {
-                    context.drawItem(entry.stack, sx, sy);
+                    drawItemStack(context, entry.stack, sx, sy);
                 }
 
                 if (mouseX >= sx && mouseX < sx + 16 && mouseY >= sy && mouseY < sy + 16) {
@@ -807,35 +863,51 @@ public class NuclearCalculatorScreen extends Screen {
         return -1;
     }
 
-    private void renderReactorSlotTooltip(DrawContext context, ReactorComponent comp, ItemStack stack, int mouseX, int mouseY) {
-        List<Text> lines = new ArrayList<>();
-        String name = (stack != null && !stack.isEmpty()) ? stack.getName().getString() : (comp != null ? comp.getClass().getSimpleName() : "Компонент");
-        lines.add(Text.literal(name));
+    //? if >=26.1 {
+    /*private void renderReactorSlotTooltip(GuiGraphicsExtractor context, ReactorComponent comp, ItemStack stack, int mouseX, int mouseY) {
+    *///?} else {
+    private void renderReactorSlotTooltip(GuiGraphics context, ReactorComponent comp, ItemStack stack, int mouseX, int mouseY) {
+    //?}
+        List<Component> lines = new ArrayList<>();
+        String name = (stack != null && !stack.isEmpty()) ? stack.getHoverName().getString() : (comp != null ? comp.getClass().getSimpleName() : "Компонент");
+        lines.add(Component.literal(name));
 
         if (comp != null) {
             if (comp.getMaxHeat() > 0) {
-                lines.add(Text.literal(String.format("§7Тепло: §f%d §7/ §f%d", comp.getCurrentHeat(), comp.getMaxHeat())));
+                lines.add(Component.literal(String.format("§7Тепло: §f%d §7/ §f%d", comp.getCurrentHeat(), comp.getMaxHeat())));
             } else if (comp instanceof HeatVent vent && vent.getSideCooling() > 0) {
-                lines.add(Text.literal("§7Емкость: §fнет (не накапливает тепло)"));
-                lines.add(Text.literal("§7Охлаждение 4 соседей: §a10 HU/s"));
+                lines.add(Component.literal("§7Емкость: §fнет (не накапливает тепло)"));
+                lines.add(Component.literal("§7Охлаждение 4 соседей: §a10 HU/s"));
             }
             if (comp.isBroken()) {
-                lines.add(Text.literal("§c(ВЗОРВАН / РАСПЛАВЛЕН)"));
+                lines.add(Component.literal("§c(ВЗОРВАН / РАСПЛАВЛЕН)"));
             }
         }
 
-        lines.add(Text.literal("§8[ЛКМ] Взять  [ПКМ] Очистить"));
-        context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+        lines.add(Component.literal("§8[ЛКМ] Взять  [ПКМ] Очистить"));
+        //? if >=1.21.8 {
+        context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+        //?} else {
+        /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+        *///?}
     }
 
-    private void renderPaletteTooltip(DrawContext context, PaletteEntry entry, int mouseX, int mouseY) {
-        List<Text> lines = new ArrayList<>();
-        lines.add(Text.literal(entry.name));
+    //? if >=26.1 {
+    /*private void renderPaletteTooltip(GuiGraphicsExtractor context, PaletteEntry entry, int mouseX, int mouseY) {
+    *///?} else {
+    private void renderPaletteTooltip(GuiGraphics context, PaletteEntry entry, int mouseX, int mouseY) {
+    //?}
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.literal(entry.name));
         for (String desc : entry.description) {
-            lines.add(Text.literal(desc));
+            lines.add(Component.literal(desc));
         }
-        lines.add(Text.literal(entry.isEraser ? "§8[ЛКМ] Взять ластик" : "§8[ЛКМ] Взять компонент"));
-        context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+        lines.add(Component.literal(entry.isEraser ? "§8[ЛКМ] Взять ластик" : "§8[ЛКМ] Взять компонент"));
+        //? if >=1.21.8 {
+        context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+        //?} else {
+        /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+        *///?}
     }
 
     private boolean handleSlotInteraction(double mouseX, double mouseY, int button, boolean isDrag) {
@@ -898,7 +970,7 @@ public class NuclearCalculatorScreen extends Screen {
             // 1.5. ПКМ по кнопке ячейки — сохранить/перезаписать схему, ПКМ по "Из реактора" — скопировать схему
             if (button == 1) {
                 for (int i = 0; i < 3; i++) {
-                    ButtonWidget btn = btnSlots[i];
+                    Button btn = btnSlots[i];
                     if (btn != null && btn.visible && mouseX >= btn.getX() && mouseX < btn.getX() + btn.getWidth()
                             && mouseY >= btn.getY() && mouseY < btn.getY() + btn.getHeight()) {
                         activeSlotIndex = i;
@@ -1029,8 +1101,8 @@ public class NuclearCalculatorScreen extends Screen {
         );
         ReactorPresetManager.setSlot(slotIndex, preset);
         updateSlotButtons();
-        if (this.client != null && this.client.player != null) {
-            this.client.player.sendMessage(Text.literal("§aСхема сохранена в " + name), true);
+        if (this.minecraft != null && this.minecraft.player != null) {
+            ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§aСхема сохранена в " + name), true);
         }
     }
 
@@ -1042,8 +1114,8 @@ public class NuclearCalculatorScreen extends Screen {
     public void loadFromSlot(int slotIndex) {
         ReactorPresetManager.PresetSlot preset = ReactorPresetManager.getSlot(slotIndex);
         if (preset == null || preset.isEmpty()) {
-            if (this.client != null && this.client.player != null) {
-                this.client.player.sendMessage(Text.literal("§cЯчейка " + (slotIndex + 1) + " пуста"), true);
+            if (this.minecraft != null && this.minecraft.player != null) {
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§cЯчейка " + (slotIndex + 1) + " пуста"), true);
             }
             return;
         }
@@ -1062,7 +1134,7 @@ public class NuclearCalculatorScreen extends Screen {
             this.simulator.setNeutronReflector(this.neutronReflector);
             this.simulator.setHullHeat(preset.hullHeat);
             if (btnReflector != null) {
-                btnReflector.setMessage(Text.literal(this.neutronReflector ? "§aОтраж: x4" : "§7Отраж: x1"));
+                btnReflector.setMessage(Component.literal(this.neutronReflector ? "§aОтраж: x4" : "§7Отраж: x1"));
             }
             updateHeatButtonMessage();
             simulator.recalculateOutput();
@@ -1070,30 +1142,30 @@ public class NuclearCalculatorScreen extends Screen {
             isLoadingSlot = false;
         }
 
-        if (this.client != null && this.client.player != null) {
+        if (this.minecraft != null && this.minecraft.player != null) {
             String name = (preset.name != null && !preset.name.isEmpty()) ? preset.name : ("Ячейка " + (slotIndex + 1));
-            this.client.player.sendMessage(Text.literal("§aЗагружена " + name), true);
+            ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§aЗагружена " + name), true);
         }
     }
 
     public void extractFromReactor() {
-        if (!(this.parent instanceof HandledScreen<?> handledScreen) || !this.fromReactor) {
-            if (this.client != null && this.client.player != null) {
-                this.client.player.sendMessage(Text.literal("§cРеактор не открыт в фоне"), true);
+        if (!(this.parent instanceof AbstractContainerScreen<?> handledScreen) || !this.fromReactor) {
+            if (this.minecraft != null && this.minecraft.player != null) {
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§cРеактор не открыт в фоне"), true);
             }
             return;
         }
 
-        if (this.client == null || this.client.interactionManager == null || this.client.player == null) {
+        if (this.minecraft == null || this.minecraft.gameMode == null || this.minecraft.player == null) {
             return;
         }
 
-        var handler = handledScreen.getScreenHandler();
+        var handler = handledScreen.getMenu();
 
         for (int i = 0; i < 54; i++) {
             Slot currentSlot = handler.getSlot(i);
-            if(currentSlot.hasStack()) {
-                ReactorComponent component = ReactorItemMapper.fromItemStack(currentSlot.getStack());
+            if(currentSlot.hasItem()) {
+                ReactorComponent component = ReactorItemMapper.fromItemStack(currentSlot.getItem());
                 setSlot(i, component, createStackForComponent(component));
             } else {
                 setSlot(i, null, ItemStack.EMPTY);
@@ -1103,23 +1175,23 @@ public class NuclearCalculatorScreen extends Screen {
     }
 
     public void insertIntoReactor() {
-        if (!(this.parent instanceof HandledScreen<?> handledScreen) || !this.fromReactor) {
-            if (this.client != null && this.client.player != null) {
-                this.client.player.sendMessage(Text.literal("§cРеактор не открыт в фоне"), true);
+        if (!(this.parent instanceof AbstractContainerScreen<?> handledScreen) || !this.fromReactor) {
+            if (this.minecraft != null && this.minecraft.player != null) {
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§cРеактор не открыт в фоне"), true);
             }
             return;
         }
 
-        if (this.client == null || this.client.interactionManager == null || this.client.player == null) {
+        if (this.minecraft == null || this.minecraft.gameMode == null || this.minecraft.player == null) {
             return;
         }
 
-        var handler = handledScreen.getScreenHandler();
-        int syncId = handler.syncId;
+        var handler = handledScreen.getMenu();
+        int syncId = handler.containerId;
 
         // 1. Очищаем несовпадающие слоты реактора
         for (int i = 0; i < 54; i++) {
-            ItemStack stack = handler.getSlot(i).getStack();
+            ItemStack stack = handler.getSlot(i).getItem();
             if (!stack.isEmpty()) {
                 ReactorComponent planned = this.grid[i];
                 ReactorComponent current = ReactorItemMapper.fromItemStack(stack);
@@ -1130,7 +1202,7 @@ public class NuclearCalculatorScreen extends Screen {
 //                        syncInventoryState(handler);
 //                        return;
 //                    }
-                    this.client.interactionManager.clickSlot(syncId, i, 0, SlotActionType.THROW, this.client.player);
+                    ModUtils.clickContainerSlot(this.minecraft.gameMode, syncId, i, 0, ModUtils.CLICK_THROW, this.minecraft.player);
                 }
             }
         }
@@ -1143,7 +1215,7 @@ public class NuclearCalculatorScreen extends Screen {
             ReactorComponent planned = this.grid[targetSlot];
             if (planned == null) continue;
 
-            ItemStack currentStack = handler.getSlot(targetSlot).getStack();
+            ItemStack currentStack = handler.getSlot(targetSlot).getItem();
             if (!currentStack.isEmpty()) {
                 // Уже стоит правильный компонент
                 continue;
@@ -1151,7 +1223,7 @@ public class NuclearCalculatorScreen extends Screen {
 
             int foundInvSlot = -1;
             for (int invSlot = 54; invSlot < 90; invSlot++) {
-                ItemStack invStack = handler.getSlot(invSlot).getStack();
+                ItemStack invStack = handler.getSlot(invSlot).getItem();
                 if (!invStack.isEmpty()) {
                     ReactorComponent comp = ReactorItemMapper.fromItemStack(invStack);
                     if (comp != null && comp.getType() == planned.getType()) {
@@ -1162,14 +1234,14 @@ public class NuclearCalculatorScreen extends Screen {
             }
 
             if (foundInvSlot != -1) {
-                this.client.interactionManager.clickSlot(syncId, foundInvSlot, 0, SlotActionType.PICKUP, this.client.player);
-                ItemStack cursor = handler.getCursorStack();
+                ModUtils.clickContainerSlot(this.minecraft.gameMode, syncId, foundInvSlot, 0, ModUtils.CLICK_PICKUP, this.minecraft.player);
+                ItemStack cursor = handler.getCarried();
                 if (cursor.getCount() == 1) {
-                    this.client.interactionManager.clickSlot(syncId, targetSlot, 0, SlotActionType.PICKUP, this.client.player);
+                    ModUtils.clickContainerSlot(this.minecraft.gameMode, syncId, targetSlot, 0, ModUtils.CLICK_PICKUP, this.minecraft.player);
                 } else {
-                    this.client.interactionManager.clickSlot(syncId, targetSlot, 1, SlotActionType.PICKUP, this.client.player);
-                    if (!handler.getCursorStack().isEmpty()) {
-                        this.client.interactionManager.clickSlot(syncId, foundInvSlot, 0, SlotActionType.PICKUP, this.client.player);
+                    ModUtils.clickContainerSlot(this.minecraft.gameMode, syncId, targetSlot, 1, ModUtils.CLICK_PICKUP, this.minecraft.player);
+                    if (!handler.getCarried().isEmpty()) {
+                        ModUtils.clickContainerSlot(this.minecraft.gameMode, syncId, foundInvSlot, 0, ModUtils.CLICK_PICKUP, this.minecraft.player);
                     }
                 }
                 placedCount++;
@@ -1178,10 +1250,10 @@ public class NuclearCalculatorScreen extends Screen {
             }
         }
 
-        if (!handler.getCursorStack().isEmpty()) {
+        if (!handler.getCarried().isEmpty()) {
             for (int invSlot = 54; invSlot < 90; invSlot++) {
-                if (!handler.getSlot(invSlot).hasStack()) {
-                    this.client.interactionManager.clickSlot(syncId, invSlot, 0, SlotActionType.PICKUP, this.client.player);
+                if (!handler.getSlot(invSlot).hasItem()) {
+                    ModUtils.clickContainerSlot(this.minecraft.gameMode, syncId, invSlot, 0, ModUtils.CLICK_PICKUP, this.minecraft.player);
                     break;
                 }
             }
@@ -1189,25 +1261,25 @@ public class NuclearCalculatorScreen extends Screen {
 
         syncInventoryState(handler);
 
-        if (this.client != null && this.client.player != null) {
+        if (this.minecraft != null && this.minecraft.player != null) {
             if (missingCount == 0 && placedCount > 0) {
-                this.client.player.sendMessage(Text.literal("§aВсе компоненты (" + placedCount + ") успешно установлены в реактор"), true);
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§aВсе компоненты (" + placedCount + ") успешно установлены в реактор"), true);
             } else if (placedCount > 0) {
-                this.client.player.sendMessage(Text.literal("§eУстановлено: " + placedCount + " комп. Не найдено в инвентаре: " + missingCount), true);
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§eУстановлено: " + placedCount + " комп. Не найдено в инвентаре: " + missingCount), true);
             } else if (missingCount > 0) {
-                this.client.player.sendMessage(Text.literal("§cНе найдено необходимых компонентов в инвентаре (" + missingCount + ")"), true);
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§cНе найдено необходимых компонентов в инвентаре (" + missingCount + ")"), true);
             } else {
-                this.client.player.sendMessage(Text.literal("§aСхема реактора уже полностью соответствует"), true);
+                ModUtils.sendPlayerMessage(this.minecraft.player, Component.literal("§aСхема реактора уже полностью соответствует"), true);
             }
         }
     }
 
-    private void syncInventoryState(ScreenHandler handler) {
+    private void syncInventoryState(AbstractContainerMenu handler) {
         for (int i = 0; i < 36; i++) {
-            this.playerInventoryStacks[i] = handler.getSlot(54 + i).getStack().copy();
+            this.playerInventoryStacks[i] = handler.getSlot(54 + i).getItem().copy();
         }
         for (int i = 0; i < 54; i++) {
-            ItemStack s = handler.getSlot(i).getStack();
+            ItemStack s = handler.getSlot(i).getItem();
             if (!s.isEmpty()) {
                 this.displayStacks[i] = s.copy();
             } else if (this.grid[i] != null) {
@@ -1218,11 +1290,11 @@ public class NuclearCalculatorScreen extends Screen {
         }
     }
 
-    private Text getSlotButtonText(int slotIndex) {
+    private Component getSlotButtonText(int slotIndex) {
         boolean isActive = (slotIndex == activeSlotIndex);
         boolean has = ReactorPresetManager.hasSlot(slotIndex);
         String prefix = isActive ? "§a▶ " : "";
-        return Text.literal(prefix + (slotIndex + 1) + " Ячейка" + (has ? " §a✔" : " §7[-]"));
+        return Component.literal(prefix + (slotIndex + 1) + " Ячейка" + (has ? " §a✔" : " §7[-]"));
     }
 
     private void updateSlotButtons() {
@@ -1239,10 +1311,10 @@ public class NuclearCalculatorScreen extends Screen {
             if (entry != null && !entry.isEraser && entry.stack != null) {
                 if (ModelDataHelper.getCustomModelData(entry.stack) == comp.getType().getId()) {
                     ItemStack copy = entry.stack.copy();
-                    if (copy.isDamageable() && comp.getMaxHeat() > 0) {
+                    if (copy.isDamageableItem() && comp.getMaxHeat() > 0) {
                         int maxDmg = copy.getMaxDamage();
                         int dmg = maxDmg - (int) Math.round(((double) comp.getCurrentHeat() / comp.getMaxHeat()) * maxDmg);
-                        copy.setDamage(Math.min(dmg, maxDmg - 1));
+                        copy.setDamageValue(Math.min(dmg, maxDmg - 1));
                     }
                     return copy;
                 }
@@ -1251,126 +1323,158 @@ public class NuclearCalculatorScreen extends Screen {
         return ModelDataHelper.createReactorStack(comp.getType().getId(), comp.getType().getSerializedName());
     }
 
-    private void renderControlTooltips(DrawContext context, int mouseX, int mouseY) {
+    //? if >=26.1 {
+    /*private void renderControlTooltips(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+    *///?} else {
+    private void renderControlTooltips(GuiGraphics context, int mouseX, int mouseY) {
+    //?}
         if (btnExtract != null && btnExtract.visible
                 && mouseX >= btnExtract.getX() && mouseX < btnExtract.getX() + btnExtract.getWidth()
                 && mouseY >= btnExtract.getY() && mouseY < btnExtract.getY() + btnExtract.getHeight()) {
-            List<Text> lines = new ArrayList<>();
-            lines.add(Text.literal("§6Из реактора"));
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("§6Из реактора"));
             if (btnExtract.active) {
-                lines.add(Text.literal("§7Забирает компоненты из открытого реактора"));
-                lines.add(Text.literal("§7в инвентарь игрока"));
-                lines.add(Text.literal("§8----------------"));
-                lines.add(Text.literal("§e[ЛКМ] §7Извлечь компоненты в инвентарь"));
-                lines.add(Text.literal("§e[Shift+ЛКМ] / [ПКМ] §7Загрузить схему в калькулятор"));
+                lines.add(Component.literal("§7Забирает компоненты из открытого реактора"));
+                lines.add(Component.literal("§7в инвентарь игрока"));
+                lines.add(Component.literal("§8----------------"));
+                lines.add(Component.literal("§e[ЛКМ] §7Извлечь компоненты в инвентарь"));
+                lines.add(Component.literal("§e[Shift+ЛКМ] / [ПКМ] §7Загрузить схему в калькулятор"));
             } else {
-                lines.add(Text.literal("§cРеактор не открыт в фоне"));
+                lines.add(Component.literal("§cРеактор не открыт в фоне"));
             }
-            context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+            //? if >=1.21.8 {
+            context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+            //?} else {
+            /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+            *///?}
             return;
         }
 
         if (btnInsert != null && btnInsert.visible
                 && mouseX >= btnInsert.getX() && mouseX < btnInsert.getX() + btnInsert.getWidth()
                 && mouseY >= btnInsert.getY() && mouseY < btnInsert.getY() + btnInsert.getHeight()) {
-            List<Text> lines = new ArrayList<>();
-            lines.add(Text.literal("§6В реактор"));
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("§6В реактор"));
             if (btnInsert.active) {
-                lines.add(Text.literal("§7Устанавливает схему из калькулятора в реактор"));
-                lines.add(Text.literal("§7(берет компоненты из вашего инвентаря)"));
-                lines.add(Text.literal("§8----------------"));
-                lines.add(Text.literal("§e[ЛКМ] §7Установить компоненты в реактор"));
+                lines.add(Component.literal("§7Устанавливает схему из калькулятора в реактор"));
+                lines.add(Component.literal("§7(берет компоненты из вашего инвентаря)"));
+                lines.add(Component.literal("§8----------------"));
+                lines.add(Component.literal("§e[ЛКМ] §7Установить компоненты в реактор"));
             } else {
-                lines.add(Text.literal("§cРеактор не открыт в фоне"));
+                lines.add(Component.literal("§cРеактор не открыт в фоне"));
             }
-            context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+            //? if >=1.21.8 {
+            context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+            //?} else {
+            /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+            *///?}
             return;
         }
 
         if (btnReflector != null && btnReflector.visible
                 && mouseX >= btnReflector.getX() && mouseX < btnReflector.getX() + btnReflector.getWidth()
                 && mouseY >= btnReflector.getY() && mouseY < btnReflector.getY() + btnReflector.getHeight()) {
-            List<Text> lines = new ArrayList<>();
-            lines.add(Text.literal("§6Отражатель нейтронов"));
-            lines.add(Text.literal("§7Увеличивает выработку энергии,"));
-            lines.add(Text.literal("§7а также выделение и потребление тепла в 4 раза"));
-            context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("§6Отражатель нейтронов"));
+            lines.add(Component.literal("§7Увеличивает выработку энергии,"));
+            lines.add(Component.literal("§7а также выделение и потребление тепла в 4 раза"));
+            //? if >=1.21.8 {
+            context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+            //?} else {
+            /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+            *///?}
             return;
         }
 
         if (btnPreheat != null && btnPreheat.visible
                 && mouseX >= btnPreheat.getX() && mouseX < btnPreheat.getX() + btnPreheat.getWidth()
                 && mouseY >= btnPreheat.getY() && mouseY < btnPreheat.getY() + btnPreheat.getHeight()) {
-            List<Text> lines = new ArrayList<>();
-            lines.add(Text.literal("§6Авто-разогрев до 99%"));
-            lines.add(Text.literal("§7Ищет наилучший способ разогреть реактор"));
-            lines.add(Text.literal("§7с текущего нагрева до 99% без риска взрыва."));
-            lines.add(Text.literal("§8(Учитывает стержни в вашем инвентаре)"));
-            lines.add(Text.literal("§8----------------"));
-            lines.add(Text.literal("§e[ЛКМ] §7Подобрать и установить схему разогрева"));
-            context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("§6Авто-разогрев до 99%"));
+            lines.add(Component.literal("§7Ищет наилучший способ разогреть реактор"));
+            lines.add(Component.literal("§7с текущего нагрева до 99% без риска взрыва."));
+            lines.add(Component.literal("§8(Учитывает стержни в вашем инвентаре)"));
+            lines.add(Component.literal("§8----------------"));
+            lines.add(Component.literal("§e[ЛКМ] §7Подобрать и установить схему разогрева"));
+            //? if >=1.21.8 {
+            context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+            //?} else {
+            /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+            *///?}
             return;
         }
 
         // Тултип нижней планки статуса реактора
         if (mouseX >= this.guiLeft + 7 && mouseX <= this.guiLeft + 169
                 && mouseY >= this.guiTop + 125 && mouseY <= this.guiTop + 137) {
-            List<Text> lines = new ArrayList<>();
-            lines.add(Text.literal("§6Статус ядерного реактора:"));
-            lines.add(Text.literal(String.format("§7Выходная мощность: §f%d Вт", simulator.getOutputWatts())));
-            lines.add(Text.literal(String.format(java.util.Locale.ROOT, "§7Температура корпуса: §f%d / 10000 (%.1f%%)",
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("§6Статус ядерного реактора:"));
+            lines.add(Component.literal(String.format("§7Выходная мощность: §f%d Вт", simulator.getOutputWatts())));
+            lines.add(Component.literal(String.format(java.util.Locale.ROOT, "§7Температура корпуса: §f%d / 10000 (%.1f%%)",
                     simulator.getHullHeat(), simulator.getHullHeatPercent())));
             int delta = simulator.calculateNetHeatDelta();
             if (delta > 0) {
-                lines.add(Text.literal(String.format("§7Прирост тепла: §c+%d / сек", delta)));
+                lines.add(Component.literal(String.format("§7Прирост тепла: §c+%d / сек", delta)));
                 int remaining = Math.max(0, 9900 - simulator.getHullHeat());
                 if (remaining > 0) {
                     int secTo99 = (int) Math.ceil((double) remaining / delta);
-                    lines.add(Text.literal(String.format("§7До 99%% нагрева: §e~%d сек", secTo99)));
+                    lines.add(Component.literal(String.format("§7До 99%% нагрева: §e~%d сек", secTo99)));
                 }
             } else if (delta < 0) {
-                lines.add(Text.literal(String.format("§7Охлаждение: §9%d / сек", delta)));
+                lines.add(Component.literal(String.format("§7Охлаждение: §9%d / сек", delta)));
                 if (simulator.getHullHeat() > 0) {
                     int secTo0 = (int) Math.ceil((double) simulator.getHullHeat() / -delta);
-                    lines.add(Text.literal(String.format("§7До полного охлаждения: §b~%d сек", secTo0)));
+                    lines.add(Component.literal(String.format("§7До полного охлаждения: §b~%d сек", secTo0)));
                 }
             } else {
-                lines.add(Text.literal("§7Прирост тепла: §a0 / сек (тепло стабильно)"));
+                lines.add(Component.literal("§7Прирост тепла: §a0 / сек (тепло стабильно)"));
             }
-            context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+            //? if >=1.21.8 {
+            context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+            //?} else {
+            /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+            *///?}
             return;
         }
 
         renderSlotButtonTooltip(context, mouseX, mouseY);
     }
 
-    private void renderSlotButtonTooltip(DrawContext context, int mouseX, int mouseY) {
+    //? if >=26.1 {
+    /*private void renderSlotButtonTooltip(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+    *///?} else {
+    private void renderSlotButtonTooltip(GuiGraphics context, int mouseX, int mouseY) {
+    //?}
         for (int i = 0; i < 3; i++) {
-            ButtonWidget btn = btnSlots[i];
+            Button btn = btnSlots[i];
             if (btn != null && btn.visible && mouseX >= btn.getX() && mouseX < btn.getX() + btn.getWidth()
                     && mouseY >= btn.getY() && mouseY < btn.getY() + btn.getHeight()) {
-                List<Text> lines = new ArrayList<>();
+                List<Component> lines = new ArrayList<>();
                 boolean isActive = (i == activeSlotIndex);
                 if (ReactorPresetManager.hasSlot(i)) {
                     ReactorPresetManager.PresetSlot slot = ReactorPresetManager.getSlot(i);
                     String title = (slot != null && slot.name != null && !slot.name.isEmpty()) ? slot.name : ("Ячейка " + (i + 1));
-                    lines.add(Text.literal("§6" + title));
-                    lines.add(Text.literal(isActive ? "§a▶ Активная ячейка (все изменения сохраняются сюда)" : "§7Неактивная ячейка"));
-                    lines.add(Text.literal("§7Компонентов: §f" + slot.getComponentCount() + " / 54"));
-                    lines.add(Text.literal("§7Отражатель: §f" + (slot.neutronReflector ? "§aВкл" : "§cВыкл")));
+                    lines.add(Component.literal("§6" + title));
+                    lines.add(Component.literal(isActive ? "§a▶ Активная ячейка (все изменения сохраняются сюда)" : "§7Неактивная ячейка"));
+                    lines.add(Component.literal("§7Компонентов: §f" + slot.getComponentCount() + " / 54"));
+                    lines.add(Component.literal("§7Отражатель: §f" + (slot.neutronReflector ? "§aВкл" : "§cВыкл")));
                     if (slot.hullHeat > 0) {
-                        lines.add(Text.literal("§7Нагрев: §e" + slot.hullHeat + " / 10000"));
+                        lines.add(Component.literal("§7Нагрев: §e" + slot.hullHeat + " / 10000"));
                     }
-                    lines.add(Text.literal("§8----------------"));
-                    lines.add(Text.literal("§e[ЛКМ] §7Выбрать и загрузить"));
-                    lines.add(Text.literal("§e[Shift+ЛКМ] / [ПКМ] §7Перезаписать текущей схемой"));
+                    lines.add(Component.literal("§8----------------"));
+                    lines.add(Component.literal("§e[ЛКМ] §7Выбрать и загрузить"));
+                    lines.add(Component.literal("§e[Shift+ЛКМ] / [ПКМ] §7Перезаписать текущей схемой"));
                 } else {
-                    lines.add(Text.literal("§6Ячейка " + (i + 1)));
-                    lines.add(Text.literal(isActive ? "§a▶ Активная ячейка" : "§8[Пусто]"));
-                    lines.add(Text.literal("§e[ЛКМ] §7Выбрать ячейку"));
-                    lines.add(Text.literal("§e[Shift+ЛКМ] / [ПКМ] §7Сохранить сюда"));
+                    lines.add(Component.literal("§6Ячейка " + (i + 1)));
+                    lines.add(Component.literal(isActive ? "§a▶ Активная ячейка" : "§8[Пусто]"));
+                    lines.add(Component.literal("§e[ЛКМ] §7Выбрать ячейку"));
+                    lines.add(Component.literal("§e[Shift+ЛКМ] / [ПКМ] §7Сохранить сюда"));
                 }
-                context.drawTooltip(this.textRenderer, lines, mouseX, mouseY);
+                //? if >=1.21.8 {
+                context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+                //?} else {
+                /*context.renderComponentTooltip(this.font, lines, mouseX, mouseY);
+                *///?}
                 break;
             }
         }
@@ -1450,7 +1554,7 @@ public class NuclearCalculatorScreen extends Screen {
     }
     *///?} else {
     @Override
-    public boolean mouseClicked(net.minecraft.client.gui.Click click, boolean bl) {
+    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent click, boolean bl) {
         if (super.mouseClicked(click, bl)) {
             return true;
         }
@@ -1458,7 +1562,7 @@ public class NuclearCalculatorScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(net.minecraft.client.gui.Click click, double deltaX, double deltaY) {
+    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent click, double deltaX, double deltaY) {
         if (super.mouseDragged(click, deltaX, deltaY)) {
             return true;
         }
@@ -1466,14 +1570,14 @@ public class NuclearCalculatorScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(net.minecraft.client.gui.Click click) {
+    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent click) {
         lastInteractedSlot = -1;
         return super.mouseReleased(click);
     }
 
     @Override
-    public boolean keyPressed(net.minecraft.client.input.KeyInput keyInput) {
-        if (keyInput.key() == 256) { // Escape
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent keyInput) {
+        if (keyInput.key() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) { // Escape
             if (!this.cursorStack.isEmpty()) {
                 this.cursorStack = ItemStack.EMPTY;
                 this.cursorSupplier = null;
@@ -1486,15 +1590,15 @@ public class NuclearCalculatorScreen extends Screen {
     //?}
 
     @Override
-    public void close() {
+    public void onClose() {
         this.isAutoTicking = false;
-        if (this.client != null) {
-            this.client.setScreen(this.parent);
+        if (this.minecraft != null) {
+            ModUtils.setScreen(this.minecraft, this.parent);
         }
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 }

@@ -3,7 +3,6 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.*;
-
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;

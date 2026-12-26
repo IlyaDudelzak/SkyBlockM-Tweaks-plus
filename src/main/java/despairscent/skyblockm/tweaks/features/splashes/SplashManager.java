@@ -1,9 +1,5 @@
 package despairscent.skyblockm.tweaks.features.splashes;
 
-import net.minecraft.resource.Resource;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
-
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -12,9 +8,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?}
+//? if <1.21.11 {
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
 
 public class SplashManager {
+    //? if >=1.21.11 {
     private static final Identifier SPLASHES_ID = Identifier.tryParse("skyblockm-tweaks:texts/splashes.txt");
+    //?} else {
+    /*private static final ResourceLocation SPLASHES_ID = ResourceLocation.tryParse("skyblockm-tweaks:texts/splashes.txt");
+    *///?}
     private static final List<String> SPLASHES = new ArrayList<>();
 
     private static final List<String> DEFAULT_SPLASHES = List.of(
@@ -60,7 +68,7 @@ public class SplashManager {
             try {
                 Optional<Resource> resource = manager.getResource(SPLASHES_ID);
                 if (resource.isPresent()) {
-                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(resource.get().getInputStream(), StandardCharsets.UTF_8))) {
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(resource.get().open(), StandardCharsets.UTF_8))) {
                         String line;
                         while ((line = reader.readLine()) != null) {
                             line = line.trim();

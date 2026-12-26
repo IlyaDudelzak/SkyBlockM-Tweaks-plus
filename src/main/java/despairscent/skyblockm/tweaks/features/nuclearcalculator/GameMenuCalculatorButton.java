@@ -2,9 +2,9 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator;
 
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.gui.screen.GameMenuScreen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.network.chat.Component;
 
 public class GameMenuCalculatorButton {
 
@@ -13,18 +13,22 @@ public class GameMenuCalculatorButton {
             if (!despairscent.skyblockm.tweaks.ModUtils.CONFIG.nuclearCalculator.enabled) {
                 return;
             }
-            if (screen instanceof GameMenuScreen) {
+            if (screen instanceof PauseScreen) {
                 // Добавляем аккуратную кнопку в левый верхний угол меню паузы
-                ButtonWidget button = ButtonWidget.builder(Text.literal("⚛ Калькулятор"), btn -> {
-                            client.setScreen(new NuclearCalculatorScreen(
-                                    Text.literal("Калькулятор реактора"),
+                Button button = Button.builder(Component.literal("⚛ Калькулятор"), btn -> {
+                            despairscent.skyblockm.tweaks.ModUtils.setScreen(client, new NuclearCalculatorScreen(
+                                    Component.literal("Калькулятор реактора"),
                                     screen // При нажатии "Назад" вернет обратно в меню паузы
                             ));
                         })
-                        .dimensions(10, 10, 105, 20)
+                        .bounds(10, 10, 105, 20)
                         .build();
 
+                //? if >=26.1 {
+                /*Screens.getWidgets(screen).add(button);
+                *///?} else {
                 Screens.getButtons(screen).add(button);
+                //?}
             }
         });
     }

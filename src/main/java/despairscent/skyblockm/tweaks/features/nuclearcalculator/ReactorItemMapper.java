@@ -2,15 +2,15 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator;
 
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.ReactorComponent;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.ReactorComponentType;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public class ReactorItemMapper {
 
     public static ReactorComponent fromItemStack(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return null;
 
-        if (!stack.isOf(Items.WOODEN_HOE)) {
+        if (!stack.is(Items.WOODEN_HOE)) {
             return null;
         }
 
@@ -22,8 +22,8 @@ public class ReactorItemMapper {
 
         ReactorComponent comp = type.create();
 
-        if (stack.isDamageable() && comp.getMaxHeat() > 0) {
-            int damage = stack.getDamage();
+        if (stack.isDamageableItem() && comp.getMaxHeat() > 0) {
+            int damage = stack.getDamageValue();
             int maxDamage = stack.getMaxDamage();
             if (maxDamage > 0) {
                 int currentHeat = (int) Math.round(((double) damage / maxDamage) * comp.getMaxHeat());
