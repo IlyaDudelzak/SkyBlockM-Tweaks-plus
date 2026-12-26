@@ -5,8 +5,10 @@ package despairscent.skyblockm.tweaks.mixininner;
 
 public interface IMinecraftClientAccessor {
     ItemColors skyblockm$getItemColors();
+    void skyblockm$checkAccountSwitch();
 }
 *///?} else {
 public interface IMinecraftClientAccessor {
+    void skyblockm$checkAccountSwitch();
 }
 //?}

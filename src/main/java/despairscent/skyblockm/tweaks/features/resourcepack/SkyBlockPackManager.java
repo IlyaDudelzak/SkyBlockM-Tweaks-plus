@@ -1,15 +1,6 @@
 package despairscent.skyblockm.tweaks.features.resourcepack;
 
 import despairscent.skyblockm.tweaks.config.Config;
-import net.minecraft.client.MinecraftClient;
-//? if <1.20.2 {
-/*import net.minecraft.network.packet.s2c.play.ResourcePackSendS2CPacket;
-*///?} else {
-import net.minecraft.network.packet.s2c.common.ResourcePackSendS2CPacket;
-//?}
-import net.minecraft.resource.ResourcePackManager;
-import net.minecraft.resource.ResourcePackProfile;
-
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,6 +25,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.packs.repository.Pack;
+import net.minecraft.server.packs.repository.PackRepository;
+//? if >=1.20.4 {
+import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
+//?}
+//? if <=1.20.1 {
+/*import net.minecraft.network.protocol.game.ClientboundResourcePackPacket;
+*///?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 import static despairscent.skyblockm.tweaks.ModUtils.LOGGER;
@@ -89,23 +89,23 @@ public class SkyBlockPackManager {
         pendingLegacyServerPack = null;
     }
 
-    public static void addDefaultServersIfFirstLaunch(MinecraftClient client) {
+    public static void addDefaultServersIfFirstLaunch(Minecraft client) {
         if (CONFIG == null) return;
         if (!CONFIG.firstLaunchServersAdded) {
             CONFIG.firstLaunchServersAdded = true;
             CONFIG.save();
 
             try {
-                net.minecraft.client.option.ServerList serverList = new net.minecraft.client.option.ServerList(client);
-                serverList.loadFile();
+                net.minecraft.client.multiplayer.ServerList serverList = new net.minecraft.client.multiplayer.ServerList(client);
+                serverList.load();
 
                 boolean hasJustMC = false;
                 boolean hasSkyblock = false;
 
                 for (int i = 0; i < serverList.size(); i++) {
-                    net.minecraft.client.network.ServerInfo info = serverList.get(i);
-                    if (info.address != null) {
-                        String addr = info.address.toLowerCase(Locale.ROOT);
+                    net.minecraft.client.multiplayer.ServerData info = serverList.get(i);
+                    if (info.ip != null) {
+                        String addr = info.ip.toLowerCase(Locale.ROOT);
                         if (addr.contains("join.justmc.io") || (addr.contains("justmc.io") && !addr.contains("skyblock"))) {
                             hasJustMC = true;
                         }
@@ -118,23 +118,23 @@ public class SkyBlockPackManager {
                 boolean added = false;
                 if (!hasJustMC) {
                     //? if <1.20.2 {
-                    /*serverList.add(new net.minecraft.client.network.ServerInfo("JustMC", "join.justmc.io", false), false);
+                    /*serverList.add(new net.minecraft.client.multiplayer.ServerData("JustMC", "join.justmc.io", false), false);
                     *///?} else {
-                    serverList.add(new net.minecraft.client.network.ServerInfo("JustMC", "join.justmc.io", net.minecraft.client.network.ServerInfo.ServerType.OTHER), false);
+                    serverList.add(new net.minecraft.client.multiplayer.ServerData("JustMC", "join.justmc.io", net.minecraft.client.multiplayer.ServerData.Type.OTHER), false);
                     //?}
                     added = true;
                 }
                 if (!hasSkyblock) {
                     //? if <1.20.2 {
-                    /*serverList.add(new net.minecraft.client.network.ServerInfo("SkyBlockM", "skyblock.justmc.ru", false), false);
+                    /*serverList.add(new net.minecraft.client.multiplayer.ServerData("SkyBlockM", "skyblock.justmc.ru", false), false);
                     *///?} else {
-                    serverList.add(new net.minecraft.client.network.ServerInfo("SkyBlockM", "skyblock.justmc.ru", net.minecraft.client.network.ServerInfo.ServerType.OTHER), false);
+                    serverList.add(new net.minecraft.client.multiplayer.ServerData("SkyBlockM", "skyblock.justmc.ru", net.minecraft.client.multiplayer.ServerData.Type.OTHER), false);
                     //?}
                     added = true;
                 }
 
                 if (added) {
-                    serverList.saveFile();
+                    serverList.save();
                     LOGGER.info("SkyBlockM Tweaks: Added default JustMC and SkyBlockM servers to server list.");
                 }
             } catch (Exception e) {
@@ -143,12 +143,12 @@ public class SkyBlockPackManager {
         }
     }
 
-    public static void onClientStarted(MinecraftClient client) {
+    public static void onClientStarted(Minecraft client) {
         if (CONFIG == null || CONFIG.skyblockPackOptimization == null || !CONFIG.skyblockPackOptimization.isEnabled()) {
             return;
         }
 
-        Path packPath = client.getResourcePackDir().resolve(PACK_FILENAME);
+        Path packPath = client.getResourcePackDirectory().resolve(PACK_FILENAME);
 
         if (CONFIG.skyblockPackOptimization.mode == Config.AutoLoadMode.GITLAB) {
             checkAndDownloadGitLabPack(client, packPath);
@@ -160,9 +160,9 @@ public class SkyBlockPackManager {
         }
     }
 
-    public static void onConfigModeChanged(MinecraftClient client) {
+    public static void onConfigModeChanged(Minecraft client) {
         if (client == null || CONFIG == null || CONFIG.skyblockPackOptimization == null) return;
-        Path packPath = client.getResourcePackDir().resolve(PACK_FILENAME);
+        Path packPath = client.getResourcePackDirectory().resolve(PACK_FILENAME);
         if (CONFIG.skyblockPackOptimization.mode == Config.AutoLoadMode.GITLAB) {
             checkAndDownloadGitLabPack(client, packPath);
             if (isValidPackZip(packPath)) {
@@ -175,16 +175,16 @@ public class SkyBlockPackManager {
         }
     }
 
-    public static boolean ensurePackEnabled(MinecraftClient client, Path packPath) {
+    public static boolean ensurePackEnabled(Minecraft client, Path packPath) {
         return ensurePackEnabled(client, packPath, false);
     }
 
-    public static boolean ensurePackEnabled(MinecraftClient client, Path packPath, boolean forceReload) {
+    public static boolean ensurePackEnabled(Minecraft client, Path packPath, boolean forceReload) {
         if (client == null || !isValidPackZip(packPath)) {
             return false;
         }
 
-        if (!client.isOnThread()) {
+        if (!client.isSameThread()) {
             client.execute(() -> ensurePackEnabledOnMainThread(client, packPath, forceReload));
             return true;
         }
@@ -192,17 +192,17 @@ public class SkyBlockPackManager {
         return ensurePackEnabledOnMainThread(client, packPath, forceReload);
     }
 
-    private static boolean ensurePackEnabledOnMainThread(MinecraftClient client, Path packPath, boolean forceReload) {
+    private static boolean ensurePackEnabledOnMainThread(Minecraft client, Path packPath, boolean forceReload) {
         if (!activatePackInManagerWithoutReload(client, packPath, forceReload)) {
             return false;
         }
         if (forceReload || !wasLastActivationAlreadyActive) {
             System.gc();
-            client.reloadResources();
+            client.reloadResourcePacks();
             System.gc();
             LOGGER.info("SkyBlockM Tweaks: Enabled and loaded {}.", PACK_FILENAME);
         }
-        return getEnabledPackIds(client.getResourcePackManager()).contains(PACK_ID);
+        return getEnabledPackIds(client.getResourcePackRepository()).contains(PACK_ID);
     }
 
     private static boolean wasLastActivationAlreadyActive = false;
@@ -211,17 +211,17 @@ public class SkyBlockPackManager {
      * Scans and enables file/SkyBlockM.zip in both options.txt and ResourcePackManager
      * without invoking client.reloadResources() itself.
      */
-    public static boolean activatePackInManagerWithoutReload(MinecraftClient client, Path packPath, boolean forceRescan) {
+    public static boolean activatePackInManagerWithoutReload(Minecraft client, Path packPath, boolean forceRescan) {
         if (client == null || !isValidPackZip(packPath)) {
             return false;
         }
 
-        ResourcePackManager manager = client.getResourcePackManager();
-        if (!manager.hasProfile(PACK_ID) || forceRescan) {
-            manager.scanPacks();
+        PackRepository manager = client.getResourcePackRepository();
+        if (!manager.isAvailable(PACK_ID) || forceRescan) {
+            manager.reload();
         }
 
-        ResourcePackProfile profile = manager.getProfile(PACK_ID);
+        Pack profile = manager.getPack(PACK_ID);
         if (profile == null) {
             LOGGER.warn("SkyBlockM Tweaks: {} exists on disk but could not be loaded as a valid resource pack.", PACK_FILENAME);
             return false;
@@ -235,13 +235,13 @@ public class SkyBlockPackManager {
 
         if (!alreadyActive) {
             insertPackAfterDefaults(activeEnabled, PACK_ID);
-            manager.setEnabledProfiles(activeEnabled);
+            manager.setSelected(activeEnabled);
         }
 
         return getEnabledPackIds(manager).contains(PACK_ID);
     }
 
-    private static boolean syncPackInOptions(MinecraftClient client, ResourcePackProfile profile) {
+    private static boolean syncPackInOptions(Minecraft client, Pack profile) {
         boolean optionsChanged = false;
         if (!profile.getCompatibility().isCompatible()) {
             if (!client.options.incompatibleResourcePacks.contains(PACK_ID)) {
@@ -263,18 +263,18 @@ public class SkyBlockPackManager {
         }
 
         if (optionsChanged) {
-            client.options.write();
+            client.options.save();
         }
         return optionsChanged;
     }
 
-    public static void disablePackWithoutReload(MinecraftClient client) {
+    public static void disablePackWithoutReload(Minecraft client) {
         if (client == null) return;
         Runnable action = () -> {
-            ResourcePackManager manager = client.getResourcePackManager();
-            manager.disable(PACK_ID);
+            PackRepository manager = client.getResourcePackRepository();
+            manager.removePack(PACK_ID);
         };
-        if (client.isOnThread()) {
+        if (client.isSameThread()) {
             action.run();
         } else {
             client.execute(action);
@@ -292,15 +292,15 @@ public class SkyBlockPackManager {
         list.add(insertIdx, packId);
     }
 
-    private static Collection<String> getEnabledPackIds(ResourcePackManager manager) {
+    private static Collection<String> getEnabledPackIds(PackRepository manager) {
         //? if >=1.20.5 {
-        return manager.getEnabledIds();
+        return manager.getSelectedIds();
         //?} else {
-        /*return manager.getEnabledNames();
+        /*return manager.getSelectedIds();
         *///?}
     }
 
-    private static void checkAndDownloadGitLabPack(MinecraftClient client, Path packPath) {
+    private static void checkAndDownloadGitLabPack(Minecraft client, Path packPath) {
         CompletableFuture.runAsync(() -> {
             try {
                 HttpRequest headRequest = HttpRequest.newBuilder()
@@ -329,7 +329,7 @@ public class SkyBlockPackManager {
 
                 HttpResponse<InputStream> getResponse = HTTP_CLIENT.send(getRequest, HttpResponse.BodyHandlers.ofInputStream());
                 if (getResponse.statusCode() == 200) {
-                    Path tmpPath = client.getResourcePackDir().resolve(PACK_FILENAME + ".tmp");
+                    Path tmpPath = client.getResourcePackDirectory().resolve(PACK_FILENAME + ".tmp");
                     try (InputStream in = getResponse.body()) {
                         Files.copy(in, tmpPath, StandardCopyOption.REPLACE_EXISTING);
                     }
@@ -364,9 +364,9 @@ public class SkyBlockPackManager {
                 return true;
             }
         }
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client != null && client.getCurrentServerEntry() != null && client.getCurrentServerEntry().address != null) {
-            String addr = client.getCurrentServerEntry().address.toLowerCase(Locale.ROOT);
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.getCurrentServer() != null && client.getCurrentServer().ip != null) {
+            String addr = client.getCurrentServer().ip.toLowerCase(Locale.ROOT);
             if (addr.contains("justmc.ru") || addr.contains("justmc.io") || addr.contains("skyblock")) {
                 return true;
             }
@@ -380,7 +380,11 @@ public class SkyBlockPackManager {
         return false;
     }
 
-    public static boolean shouldBypassServerPack(ResourcePackSendS2CPacket packet, String serverAddress) {
+    //? if >=1.20.4 {
+    public static boolean shouldBypassServerPack(ClientboundResourcePackPushPacket packet, String serverAddress) {
+    //?} else {
+    /*public static boolean shouldBypassServerPack(ClientboundResourcePackPacket packet, String serverAddress) {
+    *///?}
         if (CONFIG == null || CONFIG.skyblockPackOptimization == null || !CONFIG.skyblockPackOptimization.isEnabled()) {
             return false;
         }
@@ -389,9 +393,9 @@ public class SkyBlockPackManager {
             return false;
         }
 
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) return false;
-        Path packPath = client.getResourcePackDir().resolve(PACK_FILENAME);
+        Path packPath = client.getResourcePackDirectory().resolve(PACK_FILENAME);
         if (!isSkyBlockMPackZip(packPath)) {
             return false;
         }
@@ -428,7 +432,11 @@ public class SkyBlockPackManager {
         return false;
     }
 
-    public static void onServerPackSend(ResourcePackSendS2CPacket packet, String serverAddress) {
+    //? if >=1.20.4 {
+    public static void onServerPackSend(ClientboundResourcePackPushPacket packet, String serverAddress) {
+    //?} else {
+    /*public static void onServerPackSend(ClientboundResourcePackPacket packet, String serverAddress) {
+    *///?}
         //? if <1.20.2 {
         /*unmarkServerPackManuallyDisabled("server");
         *///?}
@@ -455,7 +463,7 @@ public class SkyBlockPackManager {
      * Returns true if successfully cached and activated; returns false if it's not a SkyBlockM pack
      * or if the file could not be replaced (e.g., locked on Windows).
      */
-    public static boolean promoteServerPackToLocal(MinecraftClient client, UUID packId, Path downloadedPath) {
+    public static boolean promoteServerPackToLocal(Minecraft client, UUID packId, Path downloadedPath) {
         if (client == null || downloadedPath == null || !isServerModeEnabled()) {
             return false;
         }
@@ -469,7 +477,7 @@ public class SkyBlockPackManager {
         PendingServerPack pending = packId != null ? PENDING_SERVER_PACKS.remove(packId) : null;
         String expectedHash = pending != null ? pending.expectedHash() : "";
 
-        Path packDir = client.getResourcePackDir();
+        Path packDir = client.getResourcePackDirectory();
         Path packPath = packDir.resolve(PACK_FILENAME);
 
         try {
@@ -505,7 +513,7 @@ public class SkyBlockPackManager {
 
     //? if <1.20.2 {
     /*public static CompletableFuture<Void> promoteLegacyServerPackToLocal(Path downloadedPath) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || downloadedPath == null || !isServerModeEnabled()) {
             return null;
         }
@@ -519,7 +527,7 @@ public class SkyBlockPackManager {
         pendingLegacyServerPack = null;
         String expectedHash = pending != null ? pending.expectedHash() : "";
 
-        Path packDir = client.getResourcePackDir();
+        Path packDir = client.getResourcePackDirectory();
         Path packPath = packDir.resolve(PACK_FILENAME);
 
         try {
@@ -539,20 +547,20 @@ public class SkyBlockPackManager {
                 CONFIG.save();
             }
 
-            if (client.isOnThread()) {
+            if (client.isSameThread()) {
                 if (!activatePackInManagerWithoutReload(client, packPath, true)) {
                     return null;
                 }
                 LOGGER.info("SkyBlockM Tweaks: Promoted downloaded SkyBlockM server pack to persistent {} (SHA1: {}).",
                         PACK_FILENAME, hashToStore);
-                return client.reloadResourcesConcurrently();
+                return client.delayTextureReload();
             } else {
                 CompletableFuture<Void> future = new CompletableFuture<>();
                 client.execute(() -> {
                     if (activatePackInManagerWithoutReload(client, packPath, true)) {
                         LOGGER.info("SkyBlockM Tweaks: Promoted downloaded SkyBlockM server pack to persistent {} (SHA1: {}).",
                                 PACK_FILENAME, hashToStore);
-                        client.reloadResourcesConcurrently().whenComplete((v, err) -> {
+                        client.delayTextureReload().whenComplete((v, err) -> {
                             if (err != null) future.completeExceptionally(err);
                             else future.complete(null);
                         });
@@ -652,17 +660,25 @@ public class SkyBlockPackManager {
         }
     }
 
-    private static String getPacketUrl(ResourcePackSendS2CPacket packet) {
+    //? if >=1.20.4 {
+    private static String getPacketUrl(ClientboundResourcePackPushPacket packet) {
+    //?} else {
+    /*private static String getPacketUrl(ClientboundResourcePackPacket packet) {
+    *///?}
         //? if <1.20.2 {
-        /*return packet.getURL();
+        /*return packet.getUrl();
         *///?} else {
         return packet.url();
         //?}
     }
 
-    private static String getPacketHash(ResourcePackSendS2CPacket packet) {
+    //? if >=1.20.4 {
+    private static String getPacketHash(ClientboundResourcePackPushPacket packet) {
+    //?} else {
+    /*private static String getPacketHash(ClientboundResourcePackPacket packet) {
+    *///?}
         //? if <1.20.2 {
-        /*return packet.getSHA1();
+        /*return packet.getHash();
         *///?} else {
         return packet.hash();
         //?}

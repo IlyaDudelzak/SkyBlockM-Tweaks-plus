@@ -2,7 +2,6 @@ package despairscent.skyblockm.tweaks.features.updater;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import net.fabricmc.loader.api.FabricLoader;
-
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
@@ -10,14 +9,6 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Pure-reflection integration with Hotwire (mod id: "hotwire").
- * Compiles and works across all MC versions regardless of whether Hotwire is present.
- *
- * IMPORTANT: Always look up reflective methods on Hotwire's PUBLIC API interfaces/records
- * (HotwireApi, ChangePlan, ApiStatus, SwitchResult, ChangeRequest), never on runtime
- * implementation classes (e.g. ApiChanges$Plan is package-private and throws IllegalAccessException).
- */
 public final class HotwireCompat {
 
     private static final String API_CLASS = "dev.moon.hotwire.api.HotwireApi";

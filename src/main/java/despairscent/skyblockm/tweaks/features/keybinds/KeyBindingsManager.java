@@ -1,113 +1,133 @@
 package despairscent.skyblockm.tweaks.features.keybinds;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearCalculatorScreen;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearReactorDetectorModule;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+//? if >=26.1 {
+/*import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+*///?} else {
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+//?}
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 
 public class KeyBindingsManager {
 
     //? if >=1.21.11 {
-    private static final KeyBinding.Category CATEGORY = KeyBinding.Category.create(net.minecraft.util.Identifier.of("skyblockm-tweaks", "keybinds"));
+    private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("skyblockm-tweaks", "keybinds"));
     //?} else {
     /*private static final String CATEGORY = "category.skyblockm-tweaks";
     *///?}
 
-    public static KeyBinding homeKey;
-    public static KeyBinding loadCell1Key;
-    public static KeyBinding loadCell2Key;
-    public static KeyBinding loadCell3Key;
-    public static KeyBinding phantomBookKey;
-    public static KeyBinding phantomWorkbenchKey;
-    public static KeyBinding phantomEnderChestKey;
+    public static KeyMapping homeKey;
+    public static KeyMapping loadCell1Key;
+    public static KeyMapping loadCell2Key;
+    public static KeyMapping loadCell3Key;
+    public static KeyMapping phantomBookKey;
+    public static KeyMapping phantomQuestsKey;
+    public static KeyMapping phantomWorkbenchKey;
+    public static KeyMapping phantomEnderChestKey;
 
     private static int pendingHomeIslandTpTicks = -1;
 
+    private static KeyMapping registerKey(KeyMapping mapping) {
+        //? if >=26.1 {
+        /*return KeyMappingHelper.registerKeyMapping(mapping);
+        *///?} else {
+        return KeyBindingHelper.registerKeyBinding(mapping);
+        //?}
+    }
+
     public static void init() {
-        homeKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        homeKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.home",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_HOME,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_HOME,
                 CATEGORY
         ));
 
-        loadCell1Key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        loadCell1Key = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.load_reactor_cell_1",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_F6,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_F6,
                 CATEGORY
         ));
 
-        loadCell2Key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        loadCell2Key = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.load_reactor_cell_2",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_F7,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_F7,
                 CATEGORY
         ));
 
-        loadCell3Key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        loadCell3Key = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.load_reactor_cell_3",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_F8,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_F8,
                 CATEGORY
         ));
 
-        phantomBookKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        phantomBookKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.phantom_knowledge_book",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_0,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_0,
                 CATEGORY
         ));
 
-        phantomWorkbenchKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        phantomQuestsKey = registerKey(new KeyMapping(
+                "key.skyblockm-tweaks.phantom_quests",
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_LBRACKET,
+                CATEGORY
+        ));
+
+        phantomWorkbenchKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.phantom_workbench",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_MINUS,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_MINUS,
                 CATEGORY
         ));
 
-        phantomEnderChestKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        phantomEnderChestKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.phantom_ender_chest",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_EQUAL,
+                ModUtils.keyboardInputType(),
+                InputConstants.KEY_EQUALS,
                 CATEGORY
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(KeyBindingsManager::onClientTick);
 
         ScreenEvents.BEFORE_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
-            if (screen instanceof HandledScreen<?> || screen instanceof NuclearCalculatorScreen) {
+            if (screen instanceof AbstractContainerScreen<?> || screen instanceof NuclearCalculatorScreen) {
                 //? if >=1.21.11 {
                 ScreenKeyboardEvents.afterKeyPress(screen).register((activeScreen, keyInput) -> {
-                    if (activeScreen.getFocused() instanceof TextFieldWidget) return;
-                    if (matches(loadCell1Key, keyInput.key(), keyInput.scancode())) {
+                    if (activeScreen.getFocused() instanceof EditBox) return;
+                    if (loadCell1Key != null && loadCell1Key.matches(keyInput)) {
                         handleReactorLoad(client, 0);
-                    } else if (matches(loadCell2Key, keyInput.key(), keyInput.scancode())) {
+                    } else if (loadCell2Key != null && loadCell2Key.matches(keyInput)) {
                         handleReactorLoad(client, 1);
-                    } else if (matches(loadCell3Key, keyInput.key(), keyInput.scancode())) {
+                    } else if (loadCell3Key != null && loadCell3Key.matches(keyInput)) {
                         handleReactorLoad(client, 2);
-                    } else if (homeKey != null && matches(homeKey, keyInput.key(), keyInput.scancode())) {
+                    } else if (homeKey != null && homeKey.matches(keyInput)) {
                         if (client.player != null && isPlayerFalling(client.player)) {
-                            client.setScreen(null);
+                            ModUtils.setScreen(client, null);
                             handleHomeAction(client);
                         }
                     }
                 });
                 //?} else {
                 /*ScreenKeyboardEvents.afterKeyPress(screen).register((activeScreen, key, scancode, modifiers) -> {
-                    if (activeScreen.getFocused() instanceof TextFieldWidget) return;
+                    if (activeScreen.getFocused() instanceof EditBox) return;
                     if (matches(loadCell1Key, key, scancode)) {
                         handleReactorLoad(client, 0);
                     } else if (matches(loadCell2Key, key, scancode)) {
@@ -116,7 +136,7 @@ public class KeyBindingsManager {
                         handleReactorLoad(client, 2);
                     } else if (homeKey != null && matches(homeKey, key, scancode)) {
                         if (client.player != null && isPlayerFalling(client.player)) {
-                            client.setScreen(null);
+                            ModUtils.setScreen(client, null);
                             handleHomeAction(client);
                         }
                     }
@@ -126,15 +146,15 @@ public class KeyBindingsManager {
         });
     }
 
-    public static void onClientTick(MinecraftClient client) {
+    public static void onClientTick(Minecraft client) {
         // Обработка отложенной команды /i tp после /spawn
         if (pendingHomeIslandTpTicks > 0) {
             pendingHomeIslandTpTicks--;
             if (pendingHomeIslandTpTicks == 0) {
-                if (client.player != null && client.getNetworkHandler() != null) {
-                    client.player.sendMessage(Text.literal("§7[§6SkyBlockM§7] §aТелепортация на остров (/i tp)"), true);
+                if (client.player != null && client.getConnection() != null) {
+                    ModUtils.sendPlayerMessage(client.player, Component.literal("§7[§6SkyBlockM§7] §aТелепортация на остров (/i tp)"), true);
                     try {
-                        client.getNetworkHandler().sendChatCommand("i tp");
+                        client.getConnection().sendCommand("i tp");
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -143,91 +163,95 @@ public class KeyBindingsManager {
         }
 
         // Обработка клавиш в игре (когда экран не открыт)
-        if (client.currentScreen == null) {
-            while (homeKey.wasPressed()) {
+        if (ModUtils.getScreen(client) == null) {
+            while (homeKey.consumeClick()) {
                 handleHomeAction(client);
             }
 
-            while (loadCell1Key.wasPressed()) {
+            while (loadCell1Key.consumeClick()) {
                 handleReactorLoad(client, 0);
             }
 
-            while (loadCell2Key.wasPressed()) {
+            while (loadCell2Key.consumeClick()) {
                 handleReactorLoad(client, 1);
             }
 
-            while (loadCell3Key.wasPressed()) {
+            while (loadCell3Key.consumeClick()) {
                 handleReactorLoad(client, 2);
             }
 
-            while (phantomBookKey.wasPressed()) {
+            while (phantomBookKey.consumeClick()) {
                 PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.KNOWLEDGE_BOOK);
             }
 
-            while (phantomWorkbenchKey.wasPressed()) {
+            while (phantomQuestsKey.consumeClick()) {
+                PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.QUESTS);
+            }
+
+            while (phantomWorkbenchKey.consumeClick()) {
                 PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.PORTABLE_WORKBENCH);
             }
 
-            while (phantomEnderChestKey.wasPressed()) {
+            while (phantomEnderChestKey.consumeClick()) {
                 PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.PORTABLE_ENDER_CHEST);
             }
         }
     }
 
-    public static boolean isPlayerFalling(ClientPlayerEntity player) {
+    public static boolean isPlayerFalling(LocalPlayer player) {
         if (player == null) return false;
         if (player.getY() < 0) return true;
-        if (player.isOnGround()) return false;
+        if (player.onGround()) return false;
         //? if >=1.21.3 {
-        if (player.getAbilities().flying || player.isGliding()) return false;
+        if (player.getAbilities().flying || player.isFallFlying()) return false;
         //?} else {
         /*if (player.getAbilities().flying || player.isFallFlying()) return false;
         *///?}
-        if (player.isTouchingWater() || player.isInLava() || player.isClimbing()) return false;
+        if (player.isInWater() || player.isInLava() || player.onClimbable()) return false;
 
-        return player.getVelocity().y < -0.1 || player.fallDistance > 0.5f;
+        return player.getDeltaMovement().y < -0.1 || player.fallDistance > 0.5f;
     }
 
-    public static void handleHomeAction(MinecraftClient client) {
-        if (client.player == null || client.getNetworkHandler() == null) return;
+    public static void handleHomeAction(Minecraft client) {
+        if (client.player == null || client.getConnection() == null) return;
 
         if (isPlayerFalling(client.player)) {
-            client.player.sendMessage(Text.literal("§7[§6SkyBlockM§7] §eПадение! Спасение на /spawn..."), true);
+            ModUtils.sendPlayerMessage(client.player, Component.literal("§7[§6SkyBlockM§7] §eПадение! Спасение на /spawn..."), true);
             try {
-                client.getNetworkHandler().sendChatCommand("spawn");
+                client.getConnection().sendCommand("spawn");
             } catch (Exception e) {
                 e.printStackTrace();
             }
             pendingHomeIslandTpTicks = 20; // 1 секунда (20 тиков) до /i tp
         } else {
-            client.player.sendMessage(Text.literal("§7[§6SkyBlockM§7] §aТелепортация на остров (/i tp)"), true);
+            ModUtils.sendPlayerMessage(client.player, Component.literal("§7[§6SkyBlockM§7] §aТелепортация на остров (/i tp)"), true);
             try {
-                client.getNetworkHandler().sendChatCommand("i tp");
+                client.getConnection().sendCommand("i tp");
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }
     }
 
-    public static void handleReactorLoad(MinecraftClient client, int slotIndex) {
+    public static void handleReactorLoad(Minecraft client, int slotIndex) {
         if (client.player == null) return;
 
-        Screen screen = client.currentScreen;
-        if (screen instanceof HandledScreen<?> handledScreen && NuclearReactorDetectorModule.isReactorScreen(handledScreen)) {
+        Screen screen = ModUtils.getScreen(client);
+        if (screen instanceof AbstractContainerScreen<?> handledScreen && NuclearReactorDetectorModule.isReactorScreen(handledScreen)) {
             NuclearReactorDetectorModule.loadPresetIntoReactor(client, handledScreen, slotIndex);
         } else if (screen instanceof NuclearCalculatorScreen calcScreen) {
             calcScreen.loadPresetAndInsert(slotIndex);
         } else {
-            client.player.sendMessage(Text.literal("§cОткройте интерфейс реактора для загрузки ячейки " + (slotIndex + 1)), true);
+            ModUtils.sendPlayerMessage(client.player, Component.literal("§cОткройте интерфейс реактора для загрузки ячейки " + (slotIndex + 1)), true);
         }
     }
 
-    public static boolean matches(KeyBinding keyBinding, int key, int scancode) {
+    public static boolean matches(KeyMapping keyBinding, int key, int scancode) {
         if (keyBinding == null) return false;
         //? if >=1.21.11 {
-        return keyBinding.matchesKey(new net.minecraft.client.input.KeyInput(key, scancode, 0));
+        return keyBinding.matches(new net.minecraft.client.input.KeyEvent(key, scancode, 0));
         //?} else {
-        /*return keyBinding.matchesKey(key, scancode);
+        /*return keyBinding.matches(key, scancode);
         *///?}
     }
 }

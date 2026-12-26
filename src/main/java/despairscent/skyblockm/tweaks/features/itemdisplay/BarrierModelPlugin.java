@@ -2,11 +2,13 @@ package despairscent.skyblockm.tweaks.features.itemdisplay;
 
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 //? if >=1.21.8 {
-import net.minecraft.block.Blocks;
-//?} else {
+import net.minecraft.world.level.block.Blocks;
+//?}
+//? if <1.21.8 {
 /*import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.ModelIdentifier;
+*///?}
+//? if <1.21 {
+/*import net.minecraft.client.resources.model.ModelResourceLocation;
 *///?}
 
 public class BarrierModelPlugin implements ModelLoadingPlugin {
@@ -14,7 +16,7 @@ public class BarrierModelPlugin implements ModelLoadingPlugin {
     @Override
     public void initialize(Context pluginContext) {
         pluginContext.modifyBlockModelAfterBake().register((model, context) -> {
-            if (context.state().isOf(Blocks.BARRIER)) {
+            if (context.state().is(Blocks.BARRIER)) {
                 return new BarrierBakedModel(model);
             }
             return model;
@@ -40,7 +42,7 @@ public class BarrierModelPlugin implements ModelLoadingPlugin {
             }
             ^///?} else {
             if (context.id() != null && context.id().getNamespace().equals("minecraft") && (context.id().getPath().equals("barrier") || context.id().getPath().equals("block/barrier"))) {
-                if (context.id() instanceof ModelIdentifier modelId && "inventory".equals(modelId.getVariant())) {
+                if (context.id() instanceof ModelResourceLocation modelId && "inventory".equals(modelId.getVariant())) {
                     return model;
                 }
                 return new BarrierBakedModel(model);

@@ -5,13 +5,11 @@ import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.React
 import despairscent.skyblockm.tweaks.mixin.HandledScreenAccessor;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import java.util.regex.Pattern;
 
 public class NuclearReactorDetectorModule {
@@ -24,7 +22,7 @@ public class NuclearReactorDetectorModule {
     private static Screen lastAutoOpenedScreen = null;
 
     public static boolean isReactorScreen(Screen screen) {
-        if (!(screen instanceof HandledScreen<?> handledScreen)) {
+        if (!(screen instanceof AbstractContainerScreen<?> handledScreen)) {
             return false;
         }
 
@@ -37,32 +35,36 @@ public class NuclearReactorDetectorModule {
         }
 
         // 2. Запасная проверка: если реактор пустой/остановлен, но шрифт electricity:nuclear_reactor
-        net.minecraft.util.Identifier font = ModUtils.getFontIdentifier(handledScreen.getTitle().getStyle());
+        //? if >=1.21.11 {
+        net.minecraft.resources.Identifier font = ModUtils.getFontIdentifier(handledScreen.getTitle().getStyle());
+        //?} else {
+        /*net.minecraft.resources.ResourceLocation font = ModUtils.getFontIdentifier(handledScreen.getTitle().getStyle());
+        *///?}
         return font != null && font.toString().contains("nuclear_reactor");
     }
 
-    public static void openSimulatorForReactor(net.minecraft.client.MinecraftClient client, HandledScreen<?> handledScreen) {
+    public static void openSimulatorForReactor(net.minecraft.client.Minecraft client, AbstractContainerScreen<?> handledScreen) {
         NuclearCalculatorScreen calcScreen = createSimulatorForReactor(client, handledScreen);
-        client.setScreen(calcScreen);
+        ModUtils.setScreen(client, calcScreen);
     }
 
-    public static NuclearCalculatorScreen createSimulatorForReactor(net.minecraft.client.MinecraftClient client, HandledScreen<?> handledScreen) {
+    public static NuclearCalculatorScreen createSimulatorForReactor(net.minecraft.client.Minecraft client, AbstractContainerScreen<?> handledScreen) {
         lastAutoOpenedScreen = handledScreen;
 
         NuclearCalculatorScreen calcScreen = new NuclearCalculatorScreen(
-                Text.literal("Калькулятор реактора"),
+                Component.literal("Калькулятор реактора"),
                 handledScreen,
                 true
         );
 
-        var handler = handledScreen.getScreenHandler();
+        var handler = handledScreen.getMenu();
         String screenTitle = handledScreen.getTitle().getString();
         String cleanTitle = screenTitle.replaceAll("§[0-9a-fk-or]", "").trim();
 
         // 1. Копируем схему реактора (первые 54 слота)
         int slotsToCopy = Math.min(54, handler.slots.size());
         for (int i = 0; i < slotsToCopy; i++) {
-            ItemStack stack = handler.getSlot(i).getStack();
+            ItemStack stack = handler.getSlot(i).getItem();
             if (!stack.isEmpty()) {
                 ReactorComponent comp = ReactorItemMapper.fromItemStack(stack);
                 if (comp != null) {
@@ -74,7 +76,7 @@ public class NuclearReactorDetectorModule {
         // 2. Копируем инвентарь игрока (слоты 54..89 в двойном сундуке)
         int totalSlots = handler.slots.size();
         for (int i = 54; i < Math.min(90, totalSlots); i++) {
-            ItemStack stack = handler.getSlot(i).getStack();
+            ItemStack stack = handler.getSlot(i).getItem();
             if (!stack.isEmpty()) {
                 calcScreen.setPlayerInventorySlot(i - 54, stack);
             }
@@ -106,7 +108,7 @@ public class NuclearReactorDetectorModule {
             if (!ModUtils.CONFIG.nuclearCalculator.enabled) {
                 return;
             }
-            if (isReactorScreen(screen) && screen instanceof HandledScreen<?> handledScreen) {
+            if (isReactorScreen(screen) && screen instanceof AbstractContainerScreen<?> handledScreen) {
                 // Если включена опция "открывать симулятор текущего реактора"
                 if (ModUtils.CONFIG.nuclearCalculator.openCurrentReactor) {
                     if (lastAutoOpenedScreen != handledScreen) {
@@ -121,20 +123,24 @@ public class NuclearReactorDetectorModule {
                     int guiX = accessor.getX();
                     int guiY = accessor.getY();
 
-                    ButtonWidget calcButton = ButtonWidget.builder(Text.literal("🖩"), button -> {
+                    Button calcButton = Button.builder(Component.literal("🖩"), button -> {
                                 openSimulatorForReactor(client, handledScreen);
                             })
-                            .dimensions(guiX + 178, guiY + 4, 20, 20)
+                            .bounds(guiX + 178, guiY + 4, 20, 20)
                             .build();
 
+                    //? if >=26.1 {
+                    /*Screens.getWidgets(screen).add(calcButton);
+                    *///?} else {
                     Screens.getButtons(screen).add(calcButton);
+                    //?}
                 }
             }
         });
     }
 
-    public static void loadPresetIntoReactor(net.minecraft.client.MinecraftClient client, HandledScreen<?> handledScreen, int slotIndex) {
-        if (client == null || client.interactionManager == null || client.player == null || handledScreen == null) {
+    public static void loadPresetIntoReactor(net.minecraft.client.Minecraft client, AbstractContainerScreen<?> handledScreen, int slotIndex) {
+        if (client == null || client.gameMode == null || client.player == null || handledScreen == null) {
             return;
         }
         NuclearCalculatorScreen calcScreen = createSimulatorForReactor(client, handledScreen);

@@ -8,13 +8,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/**
- * Single low-priority background daemon worker for ItemDisplay baking.
- * Designed specifically for weak 2-4 core CPUs:
- * - Only 1 worker thread at MIN_PRIORITY + 1 so it never starves the Render Thread or ChunkBuilder.
- * - Lock-free coalescing queue per entityId: rapid updates to the same entity collapse into 1 task.
- * - Generation counter + RW lock for safe, instant cancellation on world clear / resource reload.
- */
 public final class AsyncBakingWorker<S, R> {
     private final ConcurrentHashMap<Integer, S> latestSnapshots = new ConcurrentHashMap<>();
     private final LinkedBlockingQueue<Integer> pendingIds = new LinkedBlockingQueue<>();

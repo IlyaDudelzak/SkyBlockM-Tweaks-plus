@@ -1,45 +1,57 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
+import com.mojang.math.Axis;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.RotationAxis;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 public class HitboxUtils {
-    public static Box calculateDisplayBox(DisplayEntity.ItemDisplayEntity display) {
+    public static AABB calculateDisplayBox(Display.ItemDisplay display) {
         try {
-            var renderState = display.getRenderState();
+            var renderState = display.renderState();
             if (renderState == null) return null;
             
-            var data = display.getData();
+            var data = display.itemRenderState();
             if (data == null || data.itemStack().isEmpty()) return null;
             
-            net.minecraft.client.util.math.MatrixStack ms = new net.minecraft.client.util.math.MatrixStack();
+            com.mojang.blaze3d.vertex.PoseStack ms = new com.mojang.blaze3d.vertex.PoseStack();
             
             org.joml.Quaternionf billboardRot = new org.joml.Quaternionf().rotationYXZ(
-                (float) Math.toRadians(-display.getYaw()),
-                (float) Math.toRadians(display.getPitch()),
+                (float) Math.toRadians(-display.getYRot()),
+                (float) Math.toRadians(display.getXRot()),
                 0.0f
             );
-            ms.multiply(billboardRot);
+            //? if >=26.3 {
+            /*ms.rotate(billboardRot);
+            *///?} else {
+            ms.mulPose(billboardRot);
+            //?}
             
-            ms.multiplyPositionMatrix(renderState.transformation().interpolate(1.0f).getMatrix());
+            //? if >=1.21 {
+            ms.mulPose(renderState.transformation().get(1.0f).getMatrix());
+            //?} else {
+            /*ms.mulPoseMatrix(renderState.transformation().get(1.0f).getMatrix());
+            *///?}
             
-            ms.multiply(RotationAxis.POSITIVE_Y.rotation((float)Math.PI));
+            //? if >=26.3 {
+            /*ms.rotate(Axis.YP.rotation((float)Math.PI));
+            *///?} else {
+            ms.mulPose(Axis.YP.rotation((float)Math.PI));
+            //?}
             
-            Box rawBounds = new Box(0, 0, 0, 1, 1, 1);
+            AABB rawBounds = new AABB(0, 0, 0, 1, 1, 1);
             if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) {
                 //? if >=1.21.8 {
                 rawBounds = ModelBoundsCache.getBounds(data.itemStack(), data.itemTransform());
                 //?} else {
                 /*rawBounds = ModelBoundsCache.getBounds(data.itemStack());
                 
-                net.minecraft.client.render.model.BakedModel itemModel = net.minecraft.client.MinecraftClient.getInstance().getItemRenderer().getModel(data.itemStack(), null, null, 0);
+                net.minecraft.client.resources.model.BakedModel itemModel = net.minecraft.client.Minecraft.getInstance().getItemRenderer().getModel(data.itemStack(), null, null, 0);
                 if (itemModel != null) {
-                    itemModel.getTransformation().getTransformation(data.itemTransform()).apply(false, ms);
+                    itemModel.getTransforms().getTransform(data.itemTransform()).apply(false, ms);
                 }
                 *///?}
             }
@@ -47,7 +59,7 @@ public class HitboxUtils {
             //? if <1.21.8 {
             /*ms.translate(-0.5f, -0.5f, -0.5f);
             *///?}
-            Matrix4f matrix = ms.peek().getPositionMatrix();
+            Matrix4f matrix = ms.last().pose();
             
             Vector3f[] corners = new Vector3f[] {
                 new Vector3f((float) rawBounds.minX, (float) rawBounds.minY, (float) rawBounds.minZ),
@@ -80,7 +92,7 @@ public class HitboxUtils {
                 if (cz > maxZ) maxZ = cz;
             }
 
-            return new Box(minX, minY, minZ, maxX, maxY, maxZ);
+            return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
         } catch (Exception e) {
             e.printStackTrace();
         }

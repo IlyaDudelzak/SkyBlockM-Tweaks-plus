@@ -1,24 +1,25 @@
 package despairscent.skyblockm.tweaks.features.phantombook;
 
 import despairscent.skyblockm.tweaks.ModUtils;
-import net.minecraft.client.MinecraftClient;
-//? if >=1.20.5 {
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-//?}
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.Text;
-import net.minecraft.util.Arm;
-import net.minecraft.util.Formatting;
-
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+//? if >=1.21 {
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomModelData;
+//?}
+//? if <1.21.3 {
+/*import net.minecraft.world.entity.player.Inventory;
+*///?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
@@ -26,6 +27,7 @@ public class PhantomKnowledgeBookModule {
 
     public enum PhantomSlot {
         KNOWLEDGE_BOOK("help", false),
+        QUESTS("quests", false),
         PORTABLE_WORKBENCH("workbench", true),
         PORTABLE_ENDER_CHEST("enderchest", true);
 
@@ -38,7 +40,8 @@ public class PhantomKnowledgeBookModule {
         }
     }
 
-    public static final int SLOT_STRIDE = 24;
+    public static final int SLOT_STRIDE = 20;
+    private static final int QUESTS_CMD = 40001;
     private static final int WORKBENCH_CMD = 8100;
     private static final int ENDER_CHEST_CMD = 8101;
     private static final long USE_COOLDOWN_MS = 400L;
@@ -57,13 +60,14 @@ public class PhantomKnowledgeBookModule {
         }
         return switch (slot) {
             case KNOWLEDGE_BOOK -> CONFIG.phantomSlots.knowledgeBook;
+            case QUESTS -> CONFIG.phantomSlots.quests;
             case PORTABLE_WORKBENCH -> CONFIG.phantomSlots.portableWorkbench;
             case PORTABLE_ENDER_CHEST -> CONFIG.phantomSlots.portableEnderChest;
         };
     }
 
     public static List<PhantomSlot> getEnabledSlots() {
-        List<PhantomSlot> result = new ArrayList<>(3);
+        List<PhantomSlot> result = new ArrayList<>(4);
         if (!isMasterEnabled()) {
             return result;
         }
@@ -75,7 +79,7 @@ public class PhantomKnowledgeBookModule {
         return result;
     }
 
-    public static boolean isAvailable(MinecraftClient client) {
+    public static boolean isAvailable(Minecraft client) {
         if (client == null || client.player == null || client.player.isSpectator()) {
             return false;
         }
@@ -83,10 +87,10 @@ public class PhantomKnowledgeBookModule {
     }
 
     public static PhantomSlot getSelectedSlot() {
-        return getSelectedSlot(MinecraftClient.getInstance());
+        return getSelectedSlot(Minecraft.getInstance());
     }
 
-    public static PhantomSlot getSelectedSlot(MinecraftClient client) {
+    public static PhantomSlot getSelectedSlot(Minecraft client) {
         if (!isAvailable(client) || selectedSlot == null || !isSlotEnabled(selectedSlot)) {
             selectedSlot = null;
             return null;
@@ -98,12 +102,12 @@ public class PhantomKnowledgeBookModule {
         return getSelectedSlot() != null;
     }
 
-    public static boolean isSelected(MinecraftClient client) {
+    public static boolean isSelected(Minecraft client) {
         return getSelectedSlot(client) != null;
     }
 
     public static void select(PhantomSlot slot) {
-        if (slot != null && isSlotEnabled(slot) && isAvailable(MinecraftClient.getInstance())) {
+        if (slot != null && isSlotEnabled(slot) && isAvailable(Minecraft.getInstance())) {
             selectedSlot = slot;
         }
     }
@@ -128,15 +132,20 @@ public class PhantomKnowledgeBookModule {
         }
         ItemStack created = switch (slot) {
             case KNOWLEDGE_BOOK -> new ItemStack(Items.KNOWLEDGE_BOOK);
+            case QUESTS -> createCustomItem(
+                    Items.PAPER,
+                    QUESTS_CMD,
+                    ModUtils.i18n("phantomSlot.quests.name").withStyle(s -> s.withColor(ChatFormatting.YELLOW).withItalic(false))
+            );
             case PORTABLE_WORKBENCH -> createCustomItem(
                     Items.IRON_HORSE_ARMOR,
                     WORKBENCH_CMD,
-                    ModUtils.i18n("phantomSlot.workbench.name").styled(s -> s.withColor(Formatting.AQUA).withItalic(false))
+                    ModUtils.i18n("phantomSlot.workbench.name").withStyle(s -> s.withColor(ChatFormatting.AQUA).withItalic(false))
             );
             case PORTABLE_ENDER_CHEST -> createCustomItem(
                     Items.IRON_HORSE_ARMOR,
                     ENDER_CHEST_CMD,
-                    ModUtils.i18n("phantomSlot.enderChest.name").styled(s -> s.withColor(Formatting.AQUA).withItalic(false))
+                    ModUtils.i18n("phantomSlot.enderChest.name").withStyle(s -> s.withColor(ChatFormatting.AQUA).withItalic(false))
             );
         };
         CACHED_STACKS.put(slot, created);
@@ -144,50 +153,50 @@ public class PhantomKnowledgeBookModule {
     }
 
     public static ItemStack getSelectedStack() {
-        return getSelectedStack(MinecraftClient.getInstance());
+        return getSelectedStack(Minecraft.getInstance());
     }
 
-    public static ItemStack getSelectedStack(MinecraftClient client) {
+    public static ItemStack getSelectedStack(Minecraft client) {
         PhantomSlot slot = getSelectedSlot(client);
         return slot != null ? getStack(slot) : ItemStack.EMPTY;
     }
 
-    private static ItemStack createCustomItem(Item item, int customModelData, Text displayName) {
+    private static ItemStack createCustomItem(Item item, int customModelData, Component displayName) {
         ItemStack stack = new ItemStack(item);
         //? if >=1.21.8 {
-        stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(List.of((float) customModelData), List.of(), List.of(), List.of()));
-        stack.set(DataComponentTypes.CUSTOM_NAME, displayName);
+        stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of((float) customModelData), List.of(), List.of(), List.of()));
+        stack.set(DataComponents.CUSTOM_NAME, displayName);
         //?} elif >=1.20.5 {
-        /*stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(customModelData));
-        stack.set(DataComponentTypes.CUSTOM_NAME, displayName);
+        /*stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(customModelData));
+        stack.set(DataComponents.CUSTOM_NAME, displayName);
         *///?} else {
-        /*stack.getOrCreateNbt().putInt("CustomModelData", customModelData);
-        stack.setCustomName(displayName);
+        /*stack.getOrCreateTag().putInt("CustomModelData", customModelData);
+        stack.setHoverName(displayName);
         *///?}
         return stack;
     }
 
-    public static int getBaseX(int centerX, PlayerEntity player) {
+    public static int getBaseX(int centerX, Player player) {
         boolean offhandOnRight = player != null
-                && player.getMainArm().getOpposite() == Arm.RIGHT
-                && !player.getOffHandStack().isEmpty();
+                && player.getMainArm().getOpposite() == HumanoidArm.RIGHT
+                && !player.getOffhandItem().isEmpty();
         return centerX + 91 + (offhandOnRight ? 29 : 0);
     }
 
-    public static int getSlotBoxX(int centerX, PlayerEntity player, int index) {
-        return getBaseX(centerX, player) + 7 + index * SLOT_STRIDE;
+    public static int getBarX(int centerX, Player player) {
+        return getBaseX(centerX, player) + 7;
     }
 
-    public static int getSelectionX(int centerX, PlayerEntity player, int index) {
-        return getSlotBoxX(centerX, player, index) - 1;
+    public static int getSelectionX(int centerX, Player player, int index) {
+        return getBarX(centerX, player) - 1 + index * SLOT_STRIDE;
     }
 
-    public static int getItemX(int centerX, PlayerEntity player, int index) {
-        return getSlotBoxX(centerX, player, index) + 3;
+    public static int getItemX(int centerX, Player player, int index) {
+        return getBarX(centerX, player) + 3 + index * SLOT_STRIDE;
     }
 
     public static int getAttackIndicatorShift(int enabledCount) {
-        return enabledCount <= 0 ? 0 : 29 + (enabledCount - 1) * SLOT_STRIDE;
+        return enabledCount <= 0 ? 0 : 7 + enabledCount * SLOT_STRIDE + 2;
     }
 
     public static int handleScrollAndReturnRealSlot(double scrollAmount, int realSelectedSlot) {
@@ -219,25 +228,25 @@ public class PhantomKnowledgeBookModule {
     }
 
     //? if <1.21.3 {
-    /*public static void handleHotbarScroll(PlayerInventory inventory, double scrollAmount) {
-        int nextRealSlot = handleScrollAndReturnRealSlot(scrollAmount, inventory.selectedSlot);
-        inventory.selectedSlot = nextRealSlot;
+    /*public static void handleHotbarScroll(Inventory inventory, double scrollAmount) {
+        int nextRealSlot = handleScrollAndReturnRealSlot(scrollAmount, inventory.selected);
+        inventory.selected = nextRealSlot;
     }
     *///?}
 
-    public static void onRightClick(MinecraftClient client) {
+    public static void onRightClick(Minecraft client) {
         triggerCommand(client, getSelectedSlot(client));
     }
 
-    public static void onSwapHandsKey(MinecraftClient client) {
+    public static void onSwapHandsKey(Minecraft client) {
         PhantomSlot slot = getSelectedSlot(client);
         if (slot != null && slot.activateOnSwapKey) {
             triggerCommand(client, slot);
         }
     }
 
-    private static void triggerCommand(MinecraftClient client, PhantomSlot slot) {
-        if (slot == null || client == null || client.player == null || client.getNetworkHandler() == null) {
+    private static void triggerCommand(Minecraft client, PhantomSlot slot) {
+        if (slot == null || client == null || client.player == null || client.getConnection() == null) {
             return;
         }
         long now = System.currentTimeMillis();
@@ -246,7 +255,7 @@ public class PhantomKnowledgeBookModule {
         }
         lastUseTimeMs = now;
         try {
-            client.getNetworkHandler().sendChatCommand(slot.command);
+            client.getConnection().sendCommand(slot.command);
         } catch (Exception e) {
             ModUtils.LOGGER.error("Failed to send /{} command from phantom slot {}", slot.command, slot.name(), e);
         }

@@ -1,6 +1,6 @@
 package despairscent.skyblockm.tweaks.mixininner;
 
-import net.minecraft.entity.Entity;
+import net.minecraft.world.entity.Entity;
 
 public interface IClientWorldBakingAccess {
     void skyblockm$setEntityTickSuppressed(Entity entity, boolean suppressed);

@@ -1,11 +1,11 @@
 package despairscent.skyblockm.tweaks.mixin;
-import despairscent.skyblockm.tweaks.ModUtils;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.mixininner.IAnvilScreenMixin;
-import net.minecraft.client.gui.screen.ingame.AnvilScreen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.ScreenHandler;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -25,20 +25,20 @@ public abstract class AnvilScreenMixin implements IAnvilScreenMixin {
 
     @Unique boolean inputStarted = false;
 
-    @Unique TextFieldWidget nameFieldPrevious = null;
+    @Unique EditBox nameFieldPrevious = null;
 
     @Unique boolean nameFieldInherited = false;
 
-    @Shadow private TextFieldWidget nameField;
+    @Shadow private EditBox name;
 
-    @Shadow protected abstract void onRenamed(String name);
+    @Shadow protected abstract void onNameChanged(String name);
 
     @Override
     public void skyblockm_tweaks$handlePrevious(AnvilScreen screen) {
-        this.nameFieldPrevious = ((AnvilScreenMixin) (Object) screen).nameField;
+        this.nameFieldPrevious = ((AnvilScreenMixin) (Object) screen).name;
     }
 
-    @Inject(method = "setup",
+    @Inject(method = "subInit",
             at = @At("TAIL"))
     private void setupInject(CallbackInfo ci) {
         if (!CONFIG.textInputLagFix.enabled) {
@@ -57,11 +57,11 @@ public abstract class AnvilScreenMixin implements IAnvilScreenMixin {
 
         if (this.nameFieldPrevious != null) {
             if (this.fixInputLagScreenChainMode) {
-                this.nameField.setText(this.nameFieldPrevious.getText());
+                this.name.setValue(this.nameFieldPrevious.getValue());
                 //? if >=1.20.2 {
-                this.nameField.setCursor(this.nameFieldPrevious.getCursor(), false);
+                this.name.moveCursorTo(this.nameFieldPrevious.getCursorPosition(), false);
                 //?} else {
-                /*this.nameField.setCursor(this.nameFieldPrevious.getCursor());
+                /*this.name.moveCursorTo(this.nameFieldPrevious.getCursorPosition());
                 *///?}
                 this.nameFieldInherited = true;
             }
@@ -69,11 +69,11 @@ public abstract class AnvilScreenMixin implements IAnvilScreenMixin {
         }
     }
 
-    @Inject(method = "onSlotUpdate",
+    @Inject(method = "slotChanged",
             at = @At("HEAD"),
             cancellable = true)
-    private void onSlotUpdateInject(ScreenHandler handler, int slotId, ItemStack stack, CallbackInfo ci) {
-        if (this.fixInputLag && slotId == 0 && !stack.isEmpty() && !stack.getName().getString().isEmpty()) {
+    private void onSlotUpdateInject(AbstractContainerMenu handler, int slotId, ItemStack stack, CallbackInfo ci) {
+        if (this.fixInputLag && slotId == 0 && !stack.isEmpty() && !stack.getHoverName().getString().isEmpty()) {
             if (this.inputStarted) {
                 ci.cancel();
             } else {
@@ -82,10 +82,10 @@ public abstract class AnvilScreenMixin implements IAnvilScreenMixin {
                 if (this.nameFieldInherited) {
                     // мы не хотим сброс курсора через setText()
                     ci.cancel();
-                    this.nameField.setEditable(true);
-                    ((AnvilScreen) (Object) this).setFocused(this.nameField);
+                    this.name.setEditable(true);
+                    ((AnvilScreen) (Object) this).setFocused(this.name);
 
-                    this.onRenamed(this.nameField.getText());
+                    this.onNameChanged(this.name.getValue());
                 }
             }
         }

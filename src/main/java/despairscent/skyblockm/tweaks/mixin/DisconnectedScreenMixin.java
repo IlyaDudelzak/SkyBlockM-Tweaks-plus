@@ -1,13 +1,13 @@
 package despairscent.skyblockm.tweaks.mixin;
-import despairscent.skyblockm.tweaks.ModUtils;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager;
-import net.minecraft.client.gui.screen.DisconnectedScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextWidget;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,9 +21,9 @@ import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 public abstract class DisconnectedScreenMixin extends Screen {
 
     @Shadow @Final private Screen parent;
-    @Shadow @Final private Text buttonLabel;
+    @Shadow @Final private Component buttonText;
 
-    protected DisconnectedScreenMixin(Text title) {
+    protected DisconnectedScreenMixin(Component title) {
         super(title);
     }
 
@@ -33,14 +33,14 @@ public abstract class DisconnectedScreenMixin extends Screen {
             return;
         }
 
-        ServerInfo server = AutoReconnectManager.getLastConnectedServer();
+        ServerData server = AutoReconnectManager.getLastConnectedServer();
         if (server == null) {
             return;
         }
 
-        ButtonWidget vanillaButton = null;
+        Button vanillaButton = null;
         for (var element : this.children()) {
-            if (element instanceof ButtonWidget button) {
+            if (element instanceof Button button) {
                 vanillaButton = button;
                 break;
             }
@@ -52,47 +52,47 @@ public abstract class DisconnectedScreenMixin extends Screen {
             int btnWidth = vanillaButton.getWidth();
             int btnHeight = vanillaButton.getHeight();
 
-            this.remove(vanillaButton);
+            this.removeWidget(vanillaButton);
 
             int delaySec = Math.max(0, CONFIG.autoReconnect.delaySeconds);
 
             // Текст обратного отсчета над кнопками на всю ширину экрана (центрированный)
             //? if >=1.21.11 {
-            TextWidget countdownWidget = new TextWidget(
+            StringWidget countdownWidget = new StringWidget(
                     0,
                     btnY - 16,
                     this.width,
                     12,
                     AutoReconnectManager.getReconnectMessage(delaySec),
-                    this.textRenderer
+                    this.font
             );
             //?} else {
-            /*TextWidget countdownWidget = new TextWidget(
+            /*StringWidget countdownWidget = new StringWidget(
                     0,
                     btnY - 16,
                     this.width,
                     12,
                     AutoReconnectManager.getReconnectMessage(delaySec),
-                    this.textRenderer
+                    this.font
             ).alignCenter();
             *///?}
 
             // Кнопка немедленного переподключения
-            ButtonWidget reconnectButton = ButtonWidget.builder(Text.literal("Переподключение"), button -> {
-                AutoReconnectManager.reconnect(this.parent, this.client);
-            }).dimensions(btnX, btnY, btnWidth, btnHeight).build();
+            Button reconnectButton = Button.builder(Component.literal("Переподключение"), button -> {
+                AutoReconnectManager.reconnect(this.parent, this.minecraft);
+            }).bounds(btnX, btnY, btnWidth, btnHeight).build();
 
             // Ванильная кнопка возврата в меню серверов
-            ButtonWidget backButton = ButtonWidget.builder(this.buttonLabel, button -> {
+            Button backButton = Button.builder(this.buttonText, button -> {
                 AutoReconnectManager.cancel();
-                if (this.client != null) {
-                    this.client.setScreen(this.parent);
+                if (this.minecraft != null) {
+                    ModUtils.setScreen(this.minecraft, this.parent);
                 }
-            }).dimensions(btnX, btnY + btnHeight + 4, btnWidth, btnHeight).build();
+            }).bounds(btnX, btnY + btnHeight + 4, btnWidth, btnHeight).build();
 
-            this.addDrawableChild(countdownWidget);
-            this.addDrawableChild(reconnectButton);
-            this.addDrawableChild(backButton);
+            this.addRenderableWidget(countdownWidget);
+            this.addRenderableWidget(reconnectButton);
+            this.addRenderableWidget(backButton);
 
             AutoReconnectManager.onDisconnectedScreenInit((DisconnectedScreen) (Object) this, this.parent, countdownWidget);
         }

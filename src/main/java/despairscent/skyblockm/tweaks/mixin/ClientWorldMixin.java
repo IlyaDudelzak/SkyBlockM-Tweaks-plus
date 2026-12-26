@@ -4,11 +4,11 @@ import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
 import despairscent.skyblockm.tweaks.mixininner.IClientWorldBakingAccess;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.EntityList;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityTickList;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,15 +19,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(value = ClientWorld.class, priority = 100)
+@Mixin(value = ClientLevel.class, priority = 100)
 public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
 
     @Shadow
     @Final
-    EntityList entityList;
+    EntityTickList tickingEntities;
 
     @Shadow
-    public abstract Iterable<Entity> getEntities();
+    public abstract Iterable<Entity> entitiesForRendering();
 
     @Unique
     private final Int2ObjectOpenHashMap<Entity> skyblockm$visibleEntities = new Int2ObjectOpenHashMap<>();
@@ -36,9 +36,9 @@ public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
     public void skyblockm$setEntityTickSuppressed(Entity entity, boolean suppressed) {
         if (entity == null) return;
         if (suppressed) {
-            this.entityList.remove(entity);
+            this.tickingEntities.remove(entity);
         } else if (!entity.isRemoved()) {
-            this.entityList.add(entity);
+            this.tickingEntities.add(entity);
         }
     }
 
@@ -67,7 +67,7 @@ public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
     public void skyblockm$onEntityUntracked(Entity entity) {
         if (entity == null) return;
         this.skyblockm$visibleEntities.remove(entity.getId());
-        if (entity instanceof net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity) {
+        if (entity instanceof net.minecraft.world.entity.Display.ItemDisplay) {
             ItemDisplayBakingManager.removeEntityById(entity.getId());
         }
     }
@@ -78,22 +78,22 @@ public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
                 && CONFIG.itemDisplayBaking.enabled && CONFIG.itemDisplayBaking.hideBakeableEntities) {
             return this.skyblockm$visibleEntities.values();
         }
-        return this.getEntities();
+        return this.entitiesForRendering();
     }
 
-    @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
+    @Inject(method = "setServerVerifiedBlockState", at = @At("HEAD"))
     private void onHandleBlockUpdate(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
         ItemDisplayBakingManager.onBlockChanged(pos, state);
     }
 
-    @Inject(method = "scheduleBlockRerenderIfNeeded", at = @At("HEAD"), require = 0)
+    @Inject(method = "setBlocksDirty", at = @At("HEAD"), require = 0)
     private void onScheduleBlockRerenderIfNeeded(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
-        if (oldState.isOf(net.minecraft.block.Blocks.BARRIER) || newState.isOf(net.minecraft.block.Blocks.BARRIER)) {
+        if (oldState.is(net.minecraft.world.level.block.Blocks.BARRIER) || newState.is(net.minecraft.world.level.block.Blocks.BARRIER)) {
             ItemDisplayBakingManager.onBlockChanged(pos, newState);
         }
     }
 
-    @Inject(method = "tickEntity", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
     private void onTickEntity(Entity entity, CallbackInfo ci) {
         if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled
                 && entity instanceof IBakedDisplay baked && baked.skyblockm$isBaked() && !baked.skyblockm$isPendingBake()) {

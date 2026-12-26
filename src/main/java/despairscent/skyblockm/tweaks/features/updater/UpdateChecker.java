@@ -8,16 +8,15 @@ import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.CustomValue;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.GameMenuScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.TitleScreen;
-import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
-import net.minecraft.client.gui.screen.world.SelectWorldScreen;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -95,11 +94,11 @@ public class UpdateChecker {
         promptShown = true;
         pendingInGamePrompt = false;
         if (appliedLive) {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client != null) {
                 client.execute(() -> {
                     if (client.player != null && update != null) {
-                        client.player.sendMessage(Text.literal(
+                        ModUtils.sendPlayerMessage(client.player, Component.literal(
                                 "§6[SkyBlockM Tweaks+] §a⚡ Обновление §f" + update.version
                                         + " §aприменено через Hotwire без перезапуска!"
                         ), false);
@@ -153,9 +152,9 @@ public class UpdateChecker {
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElseGet(() -> {
                     try {
-                        MinecraftClient client = MinecraftClient.getInstance();
-                        if (client != null && client.getGameVersion() != null) {
-                            return client.getGameVersion();
+                        Minecraft client = Minecraft.getInstance();
+                        if (client != null && client.getLaunchedVersion() != null) {
+                            return client.getLaunchedVersion();
                         }
                     } catch (Throwable ignored) {}
                     return "1.21.1";
@@ -269,24 +268,24 @@ public class UpdateChecker {
             return false;
         }
         if (screen instanceof TitleScreen
-                || screen instanceof MultiplayerScreen
+                || screen instanceof JoinMultiplayerScreen
                 || screen instanceof SelectWorldScreen) {
             return true;
         }
         if (hotwireActive) {
-            return screen == null || screen instanceof GameMenuScreen;
+            return screen == null || screen instanceof PauseScreen;
         }
         return false;
     }
 
-    private static void presentUpdateIfPossible(MinecraftClient client, UpdateInfo update, boolean forceChatIfBusy) {
+    private static void presentUpdateIfPossible(Minecraft client, UpdateInfo update, boolean forceChatIfBusy) {
         if (client == null || update == null) return;
         boolean hotwire = HotwireCompat.isAvailable();
 
-        if ((!promptShown || (hotwire && pendingInGamePrompt)) && canOpenPromptOnScreen(client.currentScreen, hotwire)) {
+        if ((!promptShown || (hotwire && pendingInGamePrompt)) && canOpenPromptOnScreen(ModUtils.getScreen(client), hotwire)) {
             promptShown = true;
             pendingInGamePrompt = false;
-            client.setScreen(new UpdatePromptScreen(client.currentScreen, update));
+            ModUtils.setScreen(client, new UpdatePromptScreen(ModUtils.getScreen(client), update));
             return;
         }
 
@@ -299,7 +298,7 @@ public class UpdateChecker {
         }
     }
 
-    public static void onWorldOrServerJoin(MinecraftClient client) {
+    public static void onWorldOrServerJoin(Minecraft client) {
         UpdateInfo update = availableUpdate;
         if (update != null && client != null) {
             client.execute(() -> {
@@ -324,7 +323,7 @@ public class UpdateChecker {
         }
     }
 
-    public static void onScreenChanged(MinecraftClient client, Screen newScreen) {
+    public static void onScreenChanged(Minecraft client, Screen newScreen) {
         if (client == null || newScreen instanceof UpdatePromptScreen) return;
         if (ModUtils.CONFIG == null || ModUtils.CONFIG.updater == null || !ModUtils.CONFIG.updater.enabled) {
             return;
@@ -336,10 +335,10 @@ public class UpdateChecker {
         if (update != null && (!promptShown || (hotwire && pendingInGamePrompt)) && canOpenPromptOnScreen(newScreen, hotwire)) {
             client.execute(() -> {
                 UpdateInfo latest = availableUpdate;
-                if (latest != null && client.currentScreen == newScreen && (!promptShown || (HotwireCompat.isAvailable() && pendingInGamePrompt))) {
+                if (latest != null && ModUtils.getScreen(client) == newScreen && (!promptShown || (HotwireCompat.isAvailable() && pendingInGamePrompt))) {
                     promptShown = true;
                     pendingInGamePrompt = false;
-                    client.setScreen(new UpdatePromptScreen(newScreen, latest));
+                    ModUtils.setScreen(client, new UpdatePromptScreen(newScreen, latest));
                 }
             });
             return;
@@ -348,9 +347,9 @@ public class UpdateChecker {
         // Check for updates everywhere (TitleScreen, Multiplayer, Singleplayer, ESC menu, returning to world)
         if (newScreen == null
                 || newScreen instanceof TitleScreen
-                || newScreen instanceof MultiplayerScreen
+                || newScreen instanceof JoinMultiplayerScreen
                 || newScreen instanceof SelectWorldScreen
-                || newScreen instanceof GameMenuScreen) {
+                || newScreen instanceof PauseScreen) {
             long now = System.currentTimeMillis();
             if (now - lastCheckTimestamp > MIN_CHECK_INTERVAL_MS) {
                 checkAsync();
@@ -371,7 +370,7 @@ public class UpdateChecker {
                     promptShown = false;
                     pendingInGamePrompt = false;
                 }
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 if (client != null) {
                     client.execute(() -> presentUpdateIfPossible(client, update, true));
                 }
@@ -379,28 +378,28 @@ public class UpdateChecker {
         });
     }
 
-    public static void openUpdatePromptFromCommand(MinecraftClient client) {
+    public static void openUpdatePromptFromCommand(Minecraft client) {
         if (client == null) return;
         UpdateInfo existing = availableUpdate;
         if (existing != null) {
             client.execute(() -> {
                 promptShown = true;
                 pendingInGamePrompt = false;
-                client.setScreen(new UpdatePromptScreen(null, existing));
+                ModUtils.setScreen(client, new UpdatePromptScreen(null, existing));
             });
             return;
         }
         if (client.player != null) {
-            client.player.sendMessage(Text.literal("§6[SkyBlockM Tweaks+] §7Проверяю наличие обновлений..."), false);
+            ModUtils.sendPlayerMessage(client.player, Component.literal("§6[SkyBlockM Tweaks+] §7Проверяю наличие обновлений..."), false);
         }
         checkManually().thenAccept(update -> client.execute(() -> {
             if (update != null) {
                 availableUpdate = update;
                 promptShown = true;
                 pendingInGamePrompt = false;
-                client.setScreen(new UpdatePromptScreen(null, update));
+                ModUtils.setScreen(client, new UpdatePromptScreen(null, update));
             } else if (client.player != null) {
-                client.player.sendMessage(Text.literal("§6[SkyBlockM Tweaks+] §aУ вас уже установлена последняя версия (§f"
+                ModUtils.sendPlayerMessage(client.player, Component.literal("§6[SkyBlockM Tweaks+] §aУ вас уже установлена последняя версия (§f"
                         + getCurrentModVersion() + "§a)."), false);
             }
         }));
@@ -414,23 +413,23 @@ public class UpdateChecker {
         *///?}
     }
 
-    private static void sendUpdateNotificationToChat(MinecraftClient client, UpdateInfo update, boolean hotwireActive) {
+    private static void sendUpdateNotificationToChat(Minecraft client, UpdateInfo update, boolean hotwireActive) {
         if (client.player == null) return;
         if (update.version.equals(lastChatNotifiedVersion)) return;
         lastChatNotifiedVersion = update.version;
 
         String badge = update.isNightly ? "§e[Dev / Nightly]" : "§a[Релиз]";
-        MutableText msg = Text.literal("§6[SkyBlockM Tweaks+] §aДоступно обновление " + badge + " §f" + update.version + "§a! ");
+        MutableComponent msg = Component.literal("§6[SkyBlockM Tweaks+] §aДоступно обновление " + badge + " §f" + update.version + "§a! ");
         if (hotwireActive) {
-            MutableText btn = Text.literal("§b§l[⚡ Обновить без перезапуска]")
-                    .styled(style -> style.withClickEvent(createRunCommandClick("/sbm_update")));
+            MutableComponent btn = Component.literal("§b§l[⚡ Обновить без перезапуска]")
+                    .withStyle(style -> style.withClickEvent(createRunCommandClick("/sbm_update")));
             msg.append(btn);
         } else {
-            MutableText btn = Text.literal("§e§n[Открыть окно]")
-                    .styled(style -> style.withClickEvent(createRunCommandClick("/sbm_update")));
-            msg.append(Text.literal("§7Окно откроется в меню или нажмите ")).append(btn);
+            MutableComponent btn = Component.literal("§e§n[Открыть окно]")
+                    .withStyle(style -> style.withClickEvent(createRunCommandClick("/sbm_update")));
+            msg.append(Component.literal("§7Окно откроется в меню или нажмите ")).append(btn);
         }
-        client.player.sendMessage(msg, false);
+        ModUtils.sendPlayerMessage(client.player, msg, false);
     }
 
     public static CompletableFuture<UpdateInfo> checkManually() {
@@ -677,6 +676,7 @@ public class UpdateChecker {
             case "1.21.2" -> "1.21.3";
             case "1.21.4", "1.21.5", "1.21.6", "1.21.7" -> "1.21.8";
             case "1.21.9", "1.21.10" -> "1.21.11";
+            case "26.1", "26.1.1" -> "26.1.2";
             default -> "";
         };
     }

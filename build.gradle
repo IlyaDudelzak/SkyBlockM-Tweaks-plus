@@ -1,5 +1,5 @@
 plugins {
-	id "fabric-loom" version "${loom_version}"
+	id "net.fabricmc.fabric-loom-remap" version "${loom_version}"
 }
 
 def getBuildNumber() {
@@ -116,7 +116,7 @@ def flattenHotwireJar(File sourceJar, String mcVersion, File outJar) {
 
 dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
-	mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+	mappings loom.officialMojangMappings()
 	modImplementation "net.fabricmc:fabric-loader:${loader_version}"
 
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"

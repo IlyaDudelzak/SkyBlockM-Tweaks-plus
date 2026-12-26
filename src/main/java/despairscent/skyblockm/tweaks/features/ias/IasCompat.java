@@ -3,11 +3,6 @@ package despairscent.skyblockm.tweaks.features.ias;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Safe bridge to In-Game Account Switcher (IAS 9.x).
- * Does not reference any ru.vidtu.ias.* classes directly so the mod works
- * cleanly even when IAS is not installed.
- */
 public final class IasCompat {
 
     private static volatile Boolean iasLoadedCache = null;

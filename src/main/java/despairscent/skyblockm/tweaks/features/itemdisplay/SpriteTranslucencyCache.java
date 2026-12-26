@@ -1,19 +1,14 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
 import despairscent.skyblockm.tweaks.mixininner.ISpriteContentsExt;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 
-/**
- * Checks whether a Sprite actually contains semi-transparent pixels (0 < alpha < 255)
- * using the precomputed flag from SpriteContentsMixin (avoiding false positives from
- * filename heuristics like "completed", "glass", or "water").
- */
 public class SpriteTranslucencyCache {
 
-    public static boolean isTranslucent(Sprite sprite) {
+    public static boolean isTranslucent(TextureAtlasSprite sprite) {
         if (sprite == null) return false;
-        SpriteContents contents = sprite.getContents();
+        SpriteContents contents = sprite.contents();
         if (contents instanceof ISpriteContentsExt ext) {
             return ext.skyblockm$isSemiTransparent();
         }

@@ -1,16 +1,15 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
-import net.minecraft.client.render.model.BakedQuad;
+//? if >=26.1 {
+/*import net.minecraft.client.resources.model.geometry.BakedQuad;
+*///?} else {
+import net.minecraft.client.renderer.block.model.BakedQuad;
+//?}
 import org.joml.Matrix4f;
 //? if >=1.21.11 {
 import org.joml.Vector3fc;
 //?}
 
-/**
- * Compact flat-array pre-transformed quad storage computed off-thread.
- * Eliminates millions of per-quad heap objects on 80k+ entity islands and allows
- * BarrierBakedModel to emit quads with zero allocations and zero matrix math.
- */
 public final class PreBakedQuad {
     public static final byte LAYER_CUTOUT = 0;
     public static final byte LAYER_TRANSLUCENT = 1;
@@ -71,23 +70,23 @@ public final class PreBakedQuad {
             float sx3, sy3, sz3;
 
             //? if >=1.21.11 {
-            Vector3fc vp0 = quad.getPosition(0);
-            Vector3fc vp1 = quad.getPosition(1);
-            Vector3fc vp2 = quad.getPosition(2);
-            Vector3fc vp3 = quad.getPosition(3);
+            Vector3fc vp0 = quad.position(0);
+            Vector3fc vp1 = quad.position(1);
+            Vector3fc vp2 = quad.position(2);
+            Vector3fc vp3 = quad.position(3);
             sx0 = vp0.x(); sy0 = vp0.y(); sz0 = vp0.z();
             sx1 = vp1.x(); sy1 = vp1.y(); sz1 = vp1.z();
             sx2 = vp2.x(); sy2 = vp2.y(); sz2 = vp2.z();
             sx3 = vp3.x(); sy3 = vp3.y(); sz3 = vp3.z();
             //?} elif =1.21.8 {
-            /*int[] vd = quad.vertexData();
+            /*int[] vd = quad.vertices();
             if (vd == null || vd.length < 32) return;
             sx0 = Float.intBitsToFloat(vd[0]);  sy0 = Float.intBitsToFloat(vd[1]);  sz0 = Float.intBitsToFloat(vd[2]);
             sx1 = Float.intBitsToFloat(vd[8]);  sy1 = Float.intBitsToFloat(vd[9]);  sz1 = Float.intBitsToFloat(vd[10]);
             sx2 = Float.intBitsToFloat(vd[16]); sy2 = Float.intBitsToFloat(vd[17]); sz2 = Float.intBitsToFloat(vd[18]);
             sx3 = Float.intBitsToFloat(vd[24]); sy3 = Float.intBitsToFloat(vd[25]); sz3 = Float.intBitsToFloat(vd[26]);
             *///?} else {
-            /*int[] vd = quad.getVertexData();
+            /*int[] vd = quad.getVertices();
             if (vd == null || vd.length < 32) return;
             sx0 = Float.intBitsToFloat(vd[0]);  sy0 = Float.intBitsToFloat(vd[1]);  sz0 = Float.intBitsToFloat(vd[2]);
             sx1 = Float.intBitsToFloat(vd[8]);  sy1 = Float.intBitsToFloat(vd[9]);  sz1 = Float.intBitsToFloat(vd[10]);

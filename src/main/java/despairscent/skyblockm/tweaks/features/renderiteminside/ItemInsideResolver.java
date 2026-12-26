@@ -1,24 +1,27 @@
 package despairscent.skyblockm.tweaks.features.renderiteminside;
 
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-//? if <=1.21.3 {
-/*import net.minecraft.nbt.NbtElement;
-*///?}
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-
-//? if >=1.20.5 {
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-//?}
-
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+//? if >=1.21 {
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomModelData;
+//?}
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?}
+//? if <1.21.11 {
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
+//? if <1.21.8 {
+/*import net.minecraft.nbt.Tag;
+*///?}
 
 public class ItemInsideResolver {
 
@@ -119,11 +122,11 @@ public class ItemInsideResolver {
         ItemStack stack = new ItemStack(item);
         if (cmd > 0) {
             //? if <=1.20.4 {
-            /*stack.getOrCreateNbt().putInt("CustomModelData", cmd);
+            /*stack.getOrCreateTag().putInt("CustomModelData", cmd);
             *///?} elif <=1.21.3 {
-            /*stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(cmd));
+            /*stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(cmd));
             *///?} else {
-            stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(
+            stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(
                     List.of((float) cmd),
                     List.of(),
                     List.of(),
@@ -134,13 +137,13 @@ public class ItemInsideResolver {
         return stack;
     }
 
-    private static int getCmdFromCompound(NbtCompound nbt) {
+    private static int getCmdFromCompound(CompoundTag nbt) {
         if (nbt == null) return -1;
         //? if <=1.21.3 {
-        /*if (nbt.contains("CustomModelData", NbtElement.NUMBER_TYPE)) {
+        /*if (nbt.contains("CustomModelData", Tag.TAG_ANY_NUMERIC)) {
             return nbt.getInt("CustomModelData");
         }
-        if (nbt.contains("custom_model_data", NbtElement.NUMBER_TYPE)) {
+        if (nbt.contains("custom_model_data", Tag.TAG_ANY_NUMERIC)) {
             return nbt.getInt("custom_model_data");
         }
         return -1;
@@ -155,14 +158,14 @@ public class ItemInsideResolver {
         //?}
     }
 
-    private static int extractCmd(NbtCompound stackNbt) {
+    private static int extractCmd(CompoundTag stackNbt) {
         if (stackNbt == null) return -1;
         //? if <=1.21.3 {
-        /*if (stackNbt.contains("tag", NbtElement.COMPOUND_TYPE)) {
+        /*if (stackNbt.contains("tag", Tag.TAG_COMPOUND)) {
             int cmd = getCmdFromCompound(stackNbt.getCompound("tag"));
             if (cmd != -1) return cmd;
         }
-        if (stackNbt.contains("custom_data", NbtElement.COMPOUND_TYPE)) {
+        if (stackNbt.contains("custom_data", Tag.TAG_COMPOUND)) {
             int cmd = getCmdFromCompound(stackNbt.getCompound("custom_data"));
             if (cmd != -1) return cmd;
         }
@@ -185,7 +188,7 @@ public class ItemInsideResolver {
         return -1;
     }
 
-    public static ItemStack resolveItemInside(NbtCompound stackNbt) {
+    public static ItemStack resolveItemInside(CompoundTag stackNbt) {
         if (stackNbt == null || stackNbt.isEmpty()) {
             return ItemStack.EMPTY;
         }
@@ -194,15 +197,15 @@ public class ItemInsideResolver {
         String fluid = null;
         //? if >=1.21.11 {
         if (stackNbt.contains("ES.Fluid")) {
-            fluid = stackNbt.getString("ES.Fluid", "");
+            fluid = stackNbt.getStringOr("ES.Fluid", "");
         } else if (stackNbt.contains("Fluid")) {
-            fluid = stackNbt.getString("Fluid", "");
+            fluid = stackNbt.getStringOr("Fluid", "");
         }
         //?} elif >1.21.3 {
         /*if (stackNbt.contains("ES.Fluid")) {
-            fluid = stackNbt.getString("ES.Fluid", "");
+            fluid = stackNbt.getStringOr("ES.Fluid", "");
         } else if (stackNbt.contains("Fluid")) {
-            fluid = stackNbt.getString("Fluid", "");
+            fluid = stackNbt.getStringOr("Fluid", "");
         }
         *///?} else {
         /*if (stackNbt.contains("ES.Fluid")) {
@@ -222,14 +225,14 @@ public class ItemInsideResolver {
         // 2. Получаем ID предмета
         String id = "";
         //? if >=1.21.11 {
-        id = stackNbt.getString("id", "");
+        id = stackNbt.getStringOr("id", "");
         if (id.isEmpty()) {
-            id = stackNbt.getString("minecraft:item_model", "");
+            id = stackNbt.getStringOr("minecraft:item_model", "");
         }
         //?} elif >1.21.3 {
-        /*id = stackNbt.getString("id", "");
+        /*id = stackNbt.getStringOr("id", "");
         if (id.isEmpty()) {
-            id = stackNbt.getString("minecraft:item_model", "");
+            id = stackNbt.getStringOr("minecraft:item_model", "");
         }
         *///?} else {
         /*if (stackNbt.contains("id")) {
@@ -249,8 +252,16 @@ public class ItemInsideResolver {
         if ("mechsandtechs:block".equals(id) || id.startsWith("mechsandtechs:")) {
             item = Items.BARRIER;
         } else {
+            //? if >=1.21.11 {
             Identifier identifier = Identifier.tryParse(id);
-            item = identifier != null ? Registries.ITEM.get(identifier) : Items.AIR;
+            //?} else {
+            /*ResourceLocation identifier = ResourceLocation.tryParse(id);
+            *///?}
+            //? if >=1.21.3 {
+            item = identifier != null ? BuiltInRegistries.ITEM.getValue(identifier) : Items.AIR;
+            //?} else {
+            /*item = identifier != null ? BuiltInRegistries.ITEM.get(identifier) : Items.AIR;
+            *///?}
             if (item == Items.AIR) {
                 if (cmd > 0 || stackNbt.contains("MechID")) {
                     item = Items.BARRIER;

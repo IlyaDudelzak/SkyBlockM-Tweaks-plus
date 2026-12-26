@@ -1,12 +1,11 @@
 package despairscent.skyblockm.tweaks.features.inventorydesyncfix;
-import despairscent.skyblockm.tweaks.ModUtils;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.CraftingScreen;
-import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 
 import static despairscent.skyblockm.tweaks.ModUtils.*;
 
@@ -24,26 +23,27 @@ public class InventoryDesyncFixModule {
                 //? if >=1.21.8 {
                 previousSelectedSlot = client.player.getInventory().getSelectedSlot();
                 //?} else {
-                /*previousSelectedSlot = client.player.getInventory().selectedSlot;
+                /*previousSelectedSlot = client.player.getInventory().selected;
                 *///?}
             }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (!fixingInventoryDesync || isRecipeViewer(client.currentScreen)) {
+            Screen curScreen = ModUtils.getScreen(client);
+            if (!fixingInventoryDesync || isRecipeViewer(curScreen)) {
                 return;
             }
             fixingInventoryDesync = false;
 
             if (CONFIG.inventoryDesyncFix.inventoryUpdates) {
                 // "Забираем" и "кладем обратно" в первый слот крафт-таблицы
-                if (client.currentScreen == null) {
+                if (curScreen == null) {
                     for (int i = 0; i < 2; i++) {
-                        client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId, 1, 0, SlotActionType.PICKUP, client.player);
+                        ModUtils.clickContainerSlot(client.gameMode, client.player.inventoryMenu.containerId, 1, 0, ModUtils.CLICK_PICKUP, client.player);
                     }
-                } else if (client.currentScreen instanceof CraftingScreen screen) {
+                } else if (curScreen instanceof CraftingScreen screen) {
                     for (int i = 0; i < 2; i++) {
-                        client.interactionManager.clickSlot(screen.getScreenHandler().syncId, 1, 0, SlotActionType.PICKUP, client.player);
+                        ModUtils.clickContainerSlot(client.gameMode, screen.getMenu().containerId, 1, 0, ModUtils.CLICK_PICKUP, client.player);
                     }
                 }
             }
@@ -52,9 +52,9 @@ public class InventoryDesyncFixModule {
                 //? if >=1.21.8 {
                 CLIENT.player.getInventory().setSelectedSlot(previousSelectedSlot);
                 //?} else {
-                /*CLIENT.player.getInventory().selectedSlot = previousSelectedSlot;
+                /*CLIENT.player.getInventory().selected = previousSelectedSlot;
                 *///?}
-                if (client.currentScreen == null) {
+                if (curScreen == null) {
                     fixingSelectedSlotDesync = true;
                 }
             }
@@ -74,11 +74,11 @@ public class InventoryDesyncFixModule {
         if (fixingSelectedSlotDesync) {
             fixingSelectedSlotDesync = false;
             if (CLIENT.player != null) {
-                CLIENT.interactionManager.syncSelectedSlot(); // Окончательно применяем отправленный сервером слот
+                CLIENT.gameMode.ensureHasSentCarriedItem(); // Окончательно применяем отправленный сервером слот
                 //? if >=1.21.8 {
                 CLIENT.player.getInventory().setSelectedSlot(previousSelectedSlot);
                 //?} else {
-                /*CLIENT.player.getInventory().selectedSlot = previousSelectedSlot;
+                /*CLIENT.player.getInventory().selected = previousSelectedSlot;
                 *///?}
             }
         }

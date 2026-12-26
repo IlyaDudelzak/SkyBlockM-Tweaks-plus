@@ -1,25 +1,29 @@
 package despairscent.skyblockm.tweaks.features.wrench;
 
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?}
+//? if <1.21.11 {
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-/**
- * Helper for wrench cooldown bypass.
- * Wrench variants on SkyBlockM are based on:
- * - Iron Hoe (Wrench / Гаечный ключ)
- * - Diamond Hoe (Advanced Wrench / Улучшенный гаечный ключ)
- * - Wooden Hoe (Electric Wrench / Электрический гаечный ключ)
- */
 public final class WrenchCooldownBypass {
 
+    //? if >=1.21.11 {
     private static Identifier ironHoeId;
     private static Identifier diamondHoeId;
     private static Identifier woodenHoeId;
+    //?} else {
+    /*private static ResourceLocation ironHoeId;
+    private static ResourceLocation diamondHoeId;
+    private static ResourceLocation woodenHoeId;
+    *///?}
 
     private WrenchCooldownBypass() {
     }
@@ -36,12 +40,16 @@ public final class WrenchCooldownBypass {
         return stack != null && !stack.isEmpty() && isWrenchItem(stack.getItem());
     }
 
+    //? if >=1.21.11 {
     public static boolean isWrenchGroup(Identifier groupId) {
+    //?} else {
+    /*public static boolean isWrenchGroup(ResourceLocation groupId) {
+    *///?}
         if (groupId == null) return false;
         if (ironHoeId == null) {
-            ironHoeId = Registries.ITEM.getId(Items.IRON_HOE);
-            diamondHoeId = Registries.ITEM.getId(Items.DIAMOND_HOE);
-            woodenHoeId = Registries.ITEM.getId(Items.WOODEN_HOE);
+            ironHoeId = BuiltInRegistries.ITEM.getKey(Items.IRON_HOE);
+            diamondHoeId = BuiltInRegistries.ITEM.getKey(Items.DIAMOND_HOE);
+            woodenHoeId = BuiltInRegistries.ITEM.getKey(Items.WOODEN_HOE);
         }
         return groupId.equals(ironHoeId) || groupId.equals(diamondHoeId) || groupId.equals(woodenHoeId);
     }

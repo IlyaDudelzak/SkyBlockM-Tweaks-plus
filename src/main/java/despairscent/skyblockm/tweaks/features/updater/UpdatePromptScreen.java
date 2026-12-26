@@ -1,14 +1,17 @@
 package despairscent.skyblockm.tweaks.features.updater;
 
 import despairscent.skyblockm.tweaks.ModUtils;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
-
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+//? if >=26.1 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
+import net.minecraft.client.gui.GuiGraphics;
+//?}
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 public class UpdatePromptScreen extends Screen {
 
@@ -32,19 +35,19 @@ public class UpdatePromptScreen extends Screen {
     private String errorMessage = "";
     private String hotwirePromptNotice = "";
 
-    private ButtonWidget btnDownload;
-    private ButtonWidget btnOpenGitHub;
-    private ButtonWidget btnLater;
-    private ButtonWidget btnSkip;
+    private Button btnDownload;
+    private Button btnOpenGitHub;
+    private Button btnLater;
+    private Button btnSkip;
 
-    private ButtonWidget btnRestart;
-    private ButtonWidget btnDone;
-    private ButtonWidget btnDoneLive;
+    private Button btnRestart;
+    private Button btnDone;
+    private Button btnDoneLive;
 
     private final List<String> changelogLines = new ArrayList<>();
 
     public UpdatePromptScreen(Screen parent, UpdateInfo update) {
-        super(Text.literal("SkyBlockM Tweaks+ Обновление"));
+        super(Component.literal("SkyBlockM Tweaks+ Обновление"));
         this.parent = parent;
         this.update = update;
         this.hotwireAvailable = HotwireCompat.isAvailable();
@@ -88,34 +91,34 @@ public class UpdatePromptScreen extends Screen {
 
         String downloadLabel = hotwireAvailable ? "Обновить без перезапуска" : "Скачать и установить";
 
-        btnDownload = this.addDrawableChild(ButtonWidget.builder(Text.literal(downloadLabel), btn -> startDownload())
-                .dimensions(boxLeft + 20, boxTop + boxHeight - 56, btnWidth, btnHeight)
+        btnDownload = this.addRenderableWidget(Button.builder(Component.literal(downloadLabel), btn -> startDownload())
+                .bounds(boxLeft + 20, boxTop + boxHeight - 56, btnWidth, btnHeight)
                 .build());
 
-        btnOpenGitHub = this.addDrawableChild(ButtonWidget.builder(Text.literal("Открыть GitHub"), btn -> openGitHub())
-                .dimensions(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 56, btnWidth, btnHeight)
+        btnOpenGitHub = this.addRenderableWidget(Button.builder(Component.literal("Открыть GitHub"), btn -> openGitHub())
+                .bounds(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 56, btnWidth, btnHeight)
                 .build());
 
-        btnLater = this.addDrawableChild(ButtonWidget.builder(Text.literal("Позже"), btn -> this.close())
-                .dimensions(boxLeft + 20, boxTop + boxHeight - 30, btnWidth, btnHeight)
+        btnLater = this.addRenderableWidget(Button.builder(Component.literal("Позже"), btn -> this.onClose())
+                .bounds(boxLeft + 20, boxTop + boxHeight - 30, btnWidth, btnHeight)
                 .build());
 
-        btnSkip = this.addDrawableChild(ButtonWidget.builder(Text.literal("Пропустить версию"), btn -> skipVersion())
-                .dimensions(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 30, btnWidth, btnHeight)
+        btnSkip = this.addRenderableWidget(Button.builder(Component.literal("Пропустить версию"), btn -> skipVersion())
+                .bounds(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 30, btnWidth, btnHeight)
                 .build());
 
         // Кнопки для состояния COMPLETED (классический перезапуск)
-        btnRestart = this.addDrawableChild(ButtonWidget.builder(Text.literal("Перезапустить игру"), btn -> restartGame())
-                .dimensions(boxLeft + 20, boxTop + boxHeight - 38, btnWidth, btnHeight)
+        btnRestart = this.addRenderableWidget(Button.builder(Component.literal("Перезапустить игру"), btn -> restartGame())
+                .bounds(boxLeft + 20, boxTop + boxHeight - 38, btnWidth, btnHeight)
                 .build());
 
-        btnDone = this.addDrawableChild(ButtonWidget.builder(Text.literal("Готово (закрыть)"), btn -> this.close())
-                .dimensions(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 38, btnWidth, btnHeight)
+        btnDone = this.addRenderableWidget(Button.builder(Component.literal("Готово (закрыть)"), btn -> this.onClose())
+                .bounds(boxLeft + boxWidth - 20 - btnWidth, boxTop + boxHeight - 38, btnWidth, btnHeight)
                 .build());
 
         // Кнопка для состояния COMPLETED при живом обновлении Hotwire (без перезапуска!)
-        btnDoneLive = this.addDrawableChild(ButtonWidget.builder(Text.literal("Готово (продолжить игру)"), btn -> this.close())
-                .dimensions(boxLeft + (boxWidth - 190) / 2, boxTop + boxHeight - 38, 190, btnHeight)
+        btnDoneLive = this.addRenderableWidget(Button.builder(Component.literal("Готово (продолжить игру)"), btn -> this.onClose())
+                .bounds(boxLeft + (boxWidth - 190) / 2, boxTop + boxHeight - 38, 190, btnHeight)
                 .build());
 
         updateButtonVisibility();
@@ -169,16 +172,16 @@ public class UpdatePromptScreen extends Screen {
                     this.totalBytes = total;
                 },
                 () -> {
-                    if (this.client != null) {
-                        this.client.execute(() -> {
+                    if (this.minecraft != null) {
+                        this.minecraft.execute(() -> {
                             this.state = State.APPLYING_HOTWIRE;
                             updateButtonVisibility();
                         });
                     }
                 },
                 (outcome) -> {
-                    if (this.client != null) {
-                        this.client.execute(() -> {
+                    if (this.minecraft != null) {
+                        this.minecraft.execute(() -> {
                             this.installOutcome = outcome;
                             this.state = State.COMPLETED;
                             updateButtonVisibility();
@@ -186,8 +189,8 @@ public class UpdatePromptScreen extends Screen {
                     }
                 },
                 (error) -> {
-                    if (this.client != null) {
-                        this.client.execute(() -> {
+                    if (this.minecraft != null) {
+                        this.minecraft.execute(() -> {
                             this.state = State.ERROR;
                             this.errorMessage = error;
                             updateButtonVisibility();
@@ -199,7 +202,13 @@ public class UpdatePromptScreen extends Screen {
 
     private void openGitHub() {
         try {
-            net.minecraft.util.Util.getOperatingSystem().open(new URI(update.htmlUrl));
+            //? if >=26.3 {
+            /*com.mojang.blaze3d.Blaze3D.openUri(new URI(update.htmlUrl));
+            *///?} elif >=1.21.11 {
+            net.minecraft.util.Util.getPlatform().openUri(new URI(update.htmlUrl));
+            //?} else {
+            /*net.minecraft.Util.getPlatform().openUri(new URI(update.htmlUrl));
+            *///?}
         } catch (Throwable t) {
             try {
                 if (java.awt.Desktop.isDesktopSupported()) {
@@ -214,24 +223,45 @@ public class UpdatePromptScreen extends Screen {
             ModUtils.CONFIG.updater.ignoredVersion = update.version;
             ModUtils.CONFIG.save();
         }
-        this.close();
+        this.onClose();
     }
 
     private void restartGame() {
-        if (this.client != null) {
-            this.client.scheduleStop();
+        if (this.minecraft != null) {
+            this.minecraft.stop();
         }
     }
 
     @Override
-    public void close() {
-        if (this.client != null) {
-            this.client.setScreen(parent);
+    public void onClose() {
+        if (this.minecraft != null) {
+            ModUtils.setScreen(this.minecraft, parent);
         }
     }
 
+    //? if >=26.1 {
+    /*private void drawText(GuiGraphicsExtractor context, Component text, int x, int y, int color) {
+        context.text(this.font, text, x, y, color, false);
+    }
+
+    private void drawCentered(GuiGraphicsExtractor context, Component text, int x, int y, int color) {
+        context.centeredText(this.font, text, x, y, color);
+    }
+
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    *///?} else {
+    private void drawText(GuiGraphics context, Component text, int x, int y, int color) {
+        context.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void drawCentered(GuiGraphics context, Component text, int x, int y, int color) {
+        context.drawCenteredString(this.font, text, x, y, color);
+    }
+
+    @Override
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
+    //?}
         context.fill(0, 0, this.width, this.height, 0xC0101010);
 
         int boxWidth = 340;
@@ -248,43 +278,43 @@ public class UpdatePromptScreen extends Screen {
         context.fill(boxLeft + boxWidth - 1, boxTop, boxLeft + boxWidth, boxTop + boxHeight, borderColor);
 
         String badge = update.isNightly ? "§e[Dev / Nightly]" : "§a[Релиз]";
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§6§lSkyBlockM Tweaks+ " + badge), boxLeft + boxWidth / 2, boxTop + 12, 0xFFFFFFFF);
+        drawCentered(context, Component.literal("§6§lSkyBlockM Tweaks+ " + badge), boxLeft + boxWidth / 2, boxTop + 12, 0xFFFFFFFF);
 
         String currentVer = UpdateChecker.getCurrentModVersion();
         String verInfo = String.format("§7Текущая: §f%s §7➔ Новая: §a%s", currentVer, update.version);
-        context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(verInfo), boxLeft + boxWidth / 2, boxTop + 27, 0xFFFFFFFF);
+        drawCentered(context, Component.literal(verInfo), boxLeft + boxWidth / 2, boxTop + 27, 0xFFFFFFFF);
 
         context.fill(boxLeft + 15, boxTop + 40, boxLeft + boxWidth - 15, boxTop + 41, 0xFF444444);
 
         if (state == State.IDLE) {
-            context.drawText(this.textRenderer, Text.literal("§eЧто нового:"), boxLeft + 20, boxTop + 47, 0xFFFFFFFF, false);
+            drawText(context, Component.literal("§eЧто нового:"), boxLeft + 20, boxTop + 47, 0xFFFFFFFF);
             int lineY = boxTop + 60;
             int maxLines = 4;
             int count = 0;
             for (String line : changelogLines) {
                 if (count >= maxLines) {
-                    context.drawText(this.textRenderer, Text.literal("§8...и другие изменения"), boxLeft + 20, lineY, 0xFF888888, false);
+                    drawText(context, Component.literal("§8...и другие изменения"), boxLeft + 20, lineY, 0xFF888888);
                     break;
                 }
-                String truncated = this.textRenderer.trimToWidth(line, boxWidth - 40);
-                context.drawText(this.textRenderer, Text.literal("§7" + truncated), boxLeft + 20, lineY, 0xFFCCCCCC, false);
+                String truncated = this.font.plainSubstrByWidth(line, boxWidth - 40);
+                drawText(context, Component.literal("§7" + truncated), boxLeft + 20, lineY, 0xFFCCCCCC);
                 lineY += 12;
                 count++;
             }
 
             if (hotwireAvailable) {
                 String hwLine = !hotwirePromptNotice.isEmpty()
-                        ? "§e" + this.textRenderer.trimToWidth(hotwirePromptNotice, boxWidth - 40)
+                        ? "§e" + this.font.plainSubstrByWidth(hotwirePromptNotice, boxWidth - 40)
                         : "§b⚡ Hotwire активен — обновление без перезапуска и выхода";
-                context.drawText(this.textRenderer, Text.literal(hwLine), boxLeft + 20, boxTop + boxHeight - 86, 0xFF55FFFF, false);
+                drawText(context, Component.literal(hwLine), boxLeft + 20, boxTop + boxHeight - 86, 0xFF55FFFF);
             }
             if (update.assetSize > 0) {
                 float sizeMb = (float) update.assetSize / (1024 * 1024);
-                context.drawText(this.textRenderer, Text.literal(String.format("§8Размер файла: %.1f МБ", sizeMb)), boxLeft + 20, boxTop + boxHeight - 74, 0xFF888888, false);
+                drawText(context, Component.literal(String.format("§8Размер файла: %.1f МБ", sizeMb)), boxLeft + 20, boxTop + boxHeight - 74, 0xFF888888);
             }
 
         } else if (state == State.DOWNLOADING) {
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§eЗагрузка обновления..."), boxLeft + boxWidth / 2, boxTop + 65, 0xFFFFFFFF);
+            drawCentered(context, Component.literal("§eЗагрузка обновления..."), boxLeft + boxWidth / 2, boxTop + 65, 0xFFFFFFFF);
 
             int barX = boxLeft + 20;
             int barY = boxTop + 85;
@@ -299,35 +329,39 @@ public class UpdatePromptScreen extends Screen {
                     downloadProgress * 100,
                     (float) downloadedBytes / (1024 * 1024),
                     (float) totalBytes / (1024 * 1024));
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(progressText), boxLeft + boxWidth / 2, barY + 3, 0xFFFFFFFF);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Пожалуйста, подождите..."), boxLeft + boxWidth / 2, boxTop + 110, 0xFF888888);
+            drawCentered(context, Component.literal(progressText), boxLeft + boxWidth / 2, barY + 3, 0xFFFFFFFF);
+            drawCentered(context, Component.literal("§7Пожалуйста, подождите..."), boxLeft + boxWidth / 2, boxTop + 110, 0xFF888888);
 
         } else if (state == State.APPLYING_HOTWIRE) {
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§b⚡ Установка через Hotwire..."), boxLeft + boxWidth / 2, boxTop + 70, 0xFF55FFFF);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fПрименяем новую версию на лету."), boxLeft + boxWidth / 2, boxTop + 92, 0xFFFFFFFF);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Перезапуск игры и выход с сервера не требуются."), boxLeft + boxWidth / 2, boxTop + 112, 0xFFAAAAAA);
+            drawCentered(context, Component.literal("§b⚡ Установка через Hotwire..."), boxLeft + boxWidth / 2, boxTop + 70, 0xFF55FFFF);
+            drawCentered(context, Component.literal("§fПрименяем новую версию на лету."), boxLeft + boxWidth / 2, boxTop + 92, 0xFFFFFFFF);
+            drawCentered(context, Component.literal("§7Перезапуск игры и выход с сервера не требуются."), boxLeft + boxWidth / 2, boxTop + 112, 0xFFAAAAAA);
 
         } else if (state == State.COMPLETED) {
             if (installOutcome == ModDownloader.InstallOutcome.APPLIED_LIVE_HOTWIRE) {
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление применено на лету!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§bHotwire §fустановил и перезагрузил мод."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Перезапуск игры и выход с сервера не требуются."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
+                drawCentered(context, Component.literal("§a✔ Обновление применено на лету!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
+                drawCentered(context, Component.literal("§bHotwire §fустановил и перезагрузил мод."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
+                drawCentered(context, Component.literal("§7Перезапуск игры и выход с сервера не требуются."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
             } else if (installOutcome == ModDownloader.InstallOutcome.INSTALLED_NEXT_START) {
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление запланировано в Hotwire!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fЭта версия требует перезапуска игры."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Мод обновится при следующем запуске."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
+                drawCentered(context, Component.literal("§a✔ Обновление запланировано в Hotwire!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
+                drawCentered(context, Component.literal("§fЭта версия требует перезапуска игры."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
+                drawCentered(context, Component.literal("§7Мод обновится при следующем запуске."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
             } else {
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§a✔ Обновление успешно установлено!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§fНовый jar сохранён в папку mods."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
-                context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7Для применения изменений перезапустите игру."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
+                drawCentered(context, Component.literal("§a✔ Обновление успешно установлено!"), boxLeft + boxWidth / 2, boxTop + 65, 0xFF55FF55);
+                drawCentered(context, Component.literal("§fНовый jar сохранён в папку mods."), boxLeft + boxWidth / 2, boxTop + 87, 0xFFFFFFFF);
+                drawCentered(context, Component.literal("§7Для применения изменений перезапустите игру."), boxLeft + boxWidth / 2, boxTop + 107, 0xFFAAAAAA);
             }
 
         } else if (state == State.ERROR) {
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§c✖ Ошибка загрузки обновления"), boxLeft + boxWidth / 2, boxTop + 65, 0xFFFF5555);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§7" + errorMessage), boxLeft + boxWidth / 2, boxTop + 85, 0xFFCCCCCC);
-            context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§8Вы можете скачать файл вручную через кнопку «Открыть GitHub»"), boxLeft + boxWidth / 2, boxTop + 105, 0xFF888888);
+            drawCentered(context, Component.literal("§c✖ Ошибка загрузки обновления"), boxLeft + boxWidth / 2, boxTop + 65, 0xFFFF5555);
+            drawCentered(context, Component.literal("§7" + errorMessage), boxLeft + boxWidth / 2, boxTop + 85, 0xFFCCCCCC);
+            drawCentered(context, Component.literal("§8Вы можете скачать файл вручную через кнопку «Открыть GitHub»"), boxLeft + boxWidth / 2, boxTop + 105, 0xFF888888);
         }
 
+        //? if >=26.1 {
+        /*super.extractRenderState(context, mouseX, mouseY, delta);
+        *///?} else {
         super.render(context, mouseX, mouseY, delta);
+        //?}
     }
 }

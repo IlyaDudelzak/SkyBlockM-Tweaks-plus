@@ -3,7 +3,6 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator;
 import com.google.gson.annotations.SerializedName;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.ReactorComponent;
 import net.fabricmc.loader.api.FabricLoader;
-
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;

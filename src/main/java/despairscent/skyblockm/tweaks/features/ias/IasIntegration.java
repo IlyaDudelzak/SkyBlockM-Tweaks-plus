@@ -1,12 +1,10 @@
 package despairscent.skyblockm.tweaks.features.ias;
 
 import despairscent.skyblockm.tweaks.ModUtils;
-import net.minecraft.client.MinecraftClient;
 import org.jetbrains.annotations.Nullable;
 import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.account.OfflineAccount;
 import ru.vidtu.ias.config.IASStorage;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -20,11 +18,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
+import net.minecraft.client.Minecraft;
 
-/**
- * Runtime integration with In-Game Account Switcher (IAS 9.x).
- * Only loaded when IAS is present.
- */
 public final class IasIntegration {
 
     private static final String SIDECAR_RELATIVE_PATH = "_IAS_ACCOUNTS_DO_NOT_SEND_TO_ANYONE/.hidden/skyblockm_justmc_v1.do_not_send_to_anyone";
@@ -94,11 +89,11 @@ public final class IasIntegration {
 
     @Nullable
     public static String getAutoLoginPasswordForCurrentAccount() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.getSession() == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.getUser() == null) {
             return null;
         }
-        String currentUsername = client.getSession().getUsername();
+        String currentUsername = client.getUser().getName();
         if (currentUsername == null || currentUsername.isEmpty()) {
             return null;
         }

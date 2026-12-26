@@ -2,7 +2,6 @@ package despairscent.skyblockm.tweaks.mixin.ias;
 
 import despairscent.skyblockm.tweaks.features.ias.IJustMcAccount;
 import despairscent.skyblockm.tweaks.features.ias.IasIntegration;
-import net.minecraft.client.MinecraftClient;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -15,8 +14,8 @@ import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.account.OfflineAccount;
 import ru.vidtu.ias.auth.LoginData;
 import ru.vidtu.ias.auth.handlers.LoginHandler;
-
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
 
 @Mixin(value = OfflineAccount.class, remap = false)
 public abstract class OfflineAccountMixin implements IJustMcAccount {
@@ -78,7 +77,7 @@ public abstract class OfflineAccountMixin implements IJustMcAccount {
         LoginData data = new LoginData(this.name, this.uuid, "ias:offline", false);
         handler.success(data, false);
         if (onSuccess != null) {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client != null) {
                 client.execute(onSuccess);
             } else {

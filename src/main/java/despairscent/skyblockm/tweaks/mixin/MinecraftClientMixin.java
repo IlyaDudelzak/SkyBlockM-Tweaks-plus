@@ -1,14 +1,10 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.ModUtils;
-import despairscent.skyblockm.tweaks.mixininner.IMinecraftClientAccessor;import despairscent.skyblockm.tweaks.mixininner.IAnvilScreenMixin;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.RunArgs;
-//? if <1.21.8 {
-/*import net.minecraft.client.color.item.ItemColors;
-*///?}
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.AnvilScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.client.main.GameConfig;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,22 +12,32 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+//? if >=1.21.8 {
+import despairscent.skyblockm.tweaks.mixininner.IMinecraftClientAccessor;
+import despairscent.skyblockm.tweaks.mixininner.IAnvilScreenMixin;
+//?}
+//? if <1.21.8 {
+/*import despairscent.skyblockm.tweaks.mixininner.IMinecraftClientAccessor;import despairscent.skyblockm.tweaks.mixininner.IAnvilScreenMixin;
+import net.minecraft.client.color.item.ItemColors;
+*///?}
 
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public class MinecraftClientMixin implements IMinecraftClientAccessor {
 
+    //? if <26.2 {
     @Shadow
     @Nullable
-    public Screen currentScreen;
+    public Screen screen;
+    //?}
 
     @Unique
     private String skyblockm$lastSessionUsername = null;
 
-    @Unique
-    private void skyblockm$checkAccountSwitch() {
-        MinecraftClient mc = (MinecraftClient) (Object) this;
-        if (mc.getSession() != null) {
-            String currentUsername = mc.getSession().getUsername();
+    @Override
+    public void skyblockm$checkAccountSwitch() {
+        Minecraft mc = (Minecraft) (Object) this;
+        if (mc.getUser() != null) {
+            String currentUsername = mc.getUser().getName();
             if (this.skyblockm$lastSessionUsername != null && !this.skyblockm$lastSessionUsername.equals(currentUsername)) {
                 despairscent.skyblockm.tweaks.backend.BackendApiClient.onAccountSwitch(this.skyblockm$lastSessionUsername, currentUsername);
                 despairscent.skyblockm.tweaks.features.ias.IasCompat.onSessionUsernameChanged(currentUsername);
@@ -52,36 +58,38 @@ public class MinecraftClientMixin implements IMinecraftClientAccessor {
     *///?}
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void onInit(RunArgs args, CallbackInfo ci) {
-        ModUtils.CLIENT = (MinecraftClient) (Object) this;
-        MinecraftClient mc = (MinecraftClient) (Object) this;
-        if (mc.getSession() != null) {
-            this.skyblockm$lastSessionUsername = mc.getSession().getUsername();
+    private void onInit(GameConfig args, CallbackInfo ci) {
+        ModUtils.CLIENT = (Minecraft) (Object) this;
+        Minecraft mc = (Minecraft) (Object) this;
+        if (mc.getUser() != null) {
+            this.skyblockm$lastSessionUsername = mc.getUser().getName();
         }
     }
 
+    //? if <26.2 {
     @Inject(method = "setScreen",
             at = @At("HEAD"))
     private void setScreenInject(Screen screen, CallbackInfo ci) {
         skyblockm$checkAccountSwitch();
-        if (screen instanceof net.minecraft.client.gui.screen.TitleScreen || screen instanceof net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen) {
+        if (screen instanceof net.minecraft.client.gui.screens.TitleScreen || screen instanceof net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen) {
             despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.resetSessionState();
         }
-        Screen previousScreen = this.currentScreen;
+        Screen previousScreen = this.screen;
         if (previousScreen instanceof AnvilScreen previous && screen instanceof AnvilScreen) {
             ((IAnvilScreenMixin) screen).skyblockm_tweaks$handlePrevious(previous);
         }
-        despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onScreenChanged((MinecraftClient) (Object) this, screen);
+        despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onScreenChanged((Minecraft) (Object) this, screen);
     }
+    //?}
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void onTick(CallbackInfo ci) {
         skyblockm$checkAccountSwitch();
         despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager.tickRebuilds();
-        despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.tick((MinecraftClient) (Object) this);
-        MinecraftClient mc = (MinecraftClient) (Object) this;
-        if (mc.getCurrentServerEntry() != null) {
-            despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.setLastConnectedServer(mc.getCurrentServerEntry());
+        despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.tick((Minecraft) (Object) this);
+        Minecraft mc = (Minecraft) (Object) this;
+        if (mc.getCurrentServer() != null) {
+            despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.setLastConnectedServer(mc.getCurrentServer());
         }
     }
 

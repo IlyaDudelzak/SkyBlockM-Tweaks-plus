@@ -1,11 +1,11 @@
 package despairscent.skyblockm.tweaks.features.compactgenome;
 
-import net.minecraft.text.Text;
 import despairscent.skyblockm.tweaks.ModUtils;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.network.chat.Component;
 
 class GenomeCompacter {
 
@@ -21,26 +21,26 @@ class GenomeCompacter {
         compactValues.computeIfAbsent(type, t -> new HashMap<>()).put(value, keyOrLiteral);
     }
 
-    static Text get(GenomeType<?> type) {
+    static Component get(GenomeType<?> type) {
         String val = compactTypes.get(type);
         if (val != null) {
             if (val.startsWith("compactGenome.")) {
                 return ModUtils.i18n(val);
             }
-            return Text.literal(val);
+            return Component.literal(val);
         }
-        return Text.literal(String.valueOf(type));
+        return Component.literal(String.valueOf(type));
     }
 
-    static Text get(GenomeType<?> type, Object value) {
+    static Component get(GenomeType<?> type, Object value) {
         Object val = compactValues.getOrDefault(type, Collections.emptyMap()).get(value);
         if (val instanceof String str) {
             if (str.startsWith("compactGenome.")) {
                 return ModUtils.i18n(str);
             }
-            return Text.literal(str);
+            return Component.literal(str);
         }
-        return Text.literal(String.valueOf(value));
+        return Component.literal(String.valueOf(value));
     }
 
     static {

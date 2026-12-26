@@ -2,25 +2,25 @@ package despairscent.skyblockm.tweaks.mixin;
 
 //? if >=1.21.8 {
 import despairscent.skyblockm.tweaks.mixininner.IItemRenderStateAccessor;
-import net.minecraft.client.render.item.ItemRenderState;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
-@Mixin(ItemRenderState.class)
+@Mixin(ItemStackRenderState.class)
 public class ItemRenderStateMixin implements IItemRenderStateAccessor {
     @Shadow
-    private int layerCount;
+    private int activeLayerCount;
 
     @Shadow
-    private ItemRenderState.LayerRenderState[] layers;
+    private ItemStackRenderState.LayerRenderState[] layers;
 
     @Override
     public int skyblockm$getLayerCount() {
-        return this.layerCount;
+        return this.activeLayerCount;
     }
 
     @Override
-    public ItemRenderState.LayerRenderState[] skyblockm$getLayers() {
+    public ItemStackRenderState.LayerRenderState[] skyblockm$getLayers() {
         return this.layers;
     }
 }

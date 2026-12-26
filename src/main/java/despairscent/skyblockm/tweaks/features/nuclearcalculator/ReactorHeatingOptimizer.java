@@ -2,7 +2,7 @@ package despairscent.skyblockm.tweaks.features.nuclearcalculator;
 
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.ReactorComponent;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.components.ReactorComponentType;
-import net.minecraft.item.ItemStack;
+import net.minecraft.world.item.ItemStack;
 
 public class ReactorHeatingOptimizer {
 

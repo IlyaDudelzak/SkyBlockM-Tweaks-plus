@@ -37,6 +37,7 @@
     "ResourcePackOrganizerPackMixin",
     "ResourcePackProfileInsertionPositionMixin",
     "ResourcePackProfileMixin",
+    "ScreenAccessor",
     "ServerResourcePackLoaderMixin",
     "SplashTextResourceSupplierMixin",
     "SpriteContentsMixin",

@@ -1,19 +1,27 @@
 package despairscent.skyblockm.tweaks.features.renderiteminside;
 
 import despairscent.skyblockm.tweaks.ModUtils;
-//? if >=1.20.5 {
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-import net.minecraft.component.type.LoreComponent;
-//?} else {
-/*import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.world.item.ItemStack;
+//? if >=1.21 {
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.ItemLore;
+//?}
+//? if >=1.21.8 {
+import net.minecraft.world.item.component.CustomModelData;
+//?}
+//? if >=1.21.11 {
+import net.minecraft.resources.Identifier;
+//?}
+//? if <1.21.11 {
+/*import net.minecraft.resources.ResourceLocation;
 *///?}
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+//? if <1.21 {
+/*import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+*///?}
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -49,12 +57,12 @@ public class StoredCountUtils {
         if (stack == null || stack.isEmpty()) {
             return null;
         }
-        CustomModelDataComponent cmd = stack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+        CustomModelData cmd = stack.get(DataComponents.CUSTOM_MODEL_DATA);
         if (cmd == null) {
             return null;
         }
         // flag[2] selects viabridge:item/overlay_wide (18x18 slot frame glyphs only)
-        if (Boolean.TRUE.equals(cmd.getFlag(2))) {
+        if (Boolean.TRUE.equals(cmd.getBoolean(2))) {
             return null;
         }
         Integer colorObj = cmd.getColor(0);
@@ -96,7 +104,8 @@ public class StoredCountUtils {
     }
 
     public static boolean isElectricStorageScreen() {
-        return CLIENT != null && CLIENT.currentScreen != null && isTerminalTitle(CLIENT.currentScreen.getTitle());
+        net.minecraft.client.gui.screens.Screen screen = ModUtils.getScreen(CLIENT);
+        return screen != null && isTerminalTitle(screen.getTitle());
     }
 
     public static boolean shouldSuppressViaBridgeOverlay(ItemStack stack) {
@@ -121,11 +130,19 @@ public class StoredCountUtils {
                 && isElectricStorageScreen() && parseViaBridgeOverlay(stack) != null;
     }
 
+    //? if >=1.21.11 {
     public static boolean isTerminalCountFont(Identifier fontId) {
+    //?} else {
+    /*public static boolean isTerminalCountFont(ResourceLocation fontId) {
+    *///?}
         if (fontId == null) {
             return false;
         }
+        //? if >=1.21.11 {
         Identifier normalized = ModUtils.normalizeFontIdentifier(fontId);
+        //?} else {
+        /*ResourceLocation normalized = ModUtils.normalizeFontIdentifier(fontId);
+        *///?}
         if (normalized != null && "electric_storage".equals(normalized.getNamespace())) {
             String path = normalized.getPath();
             return path.contains("ascii_row") || path.contains("background");
@@ -138,11 +155,11 @@ public class StoredCountUtils {
             return false;
         }
         //? if >=1.20.5 {
-        LoreComponent lore = stack.get(DataComponentTypes.LORE);
+        ItemLore lore = stack.get(DataComponents.LORE);
         if (lore == null) {
             return false;
         }
-        for (Text line : lore.lines()) {
+        for (Component line : lore.lines()) {
             String str = line.getString().toLowerCase(java.util.Locale.ROOT);
             String compact = str.replace(" ", "");
             if ((compact.contains("shift+пкм") || compact.contains("shift-пкм") || compact.contains("shift+rmb") || compact.contains("shift-rmb"))
@@ -152,11 +169,11 @@ public class StoredCountUtils {
         }
         return false;
         //?} else {
-        /*NbtCompound display = stack.getSubNbt(ItemStack.DISPLAY_KEY);
-        if (display == null || !display.contains(ItemStack.LORE_KEY, NbtElement.LIST_TYPE)) {
+        /*CompoundTag display = stack.getTagElement(ItemStack.TAG_DISPLAY);
+        if (display == null || !display.contains(ItemStack.TAG_LORE, Tag.TAG_LIST)) {
             return false;
         }
-        NbtList loreList = display.getList(ItemStack.LORE_KEY, NbtElement.STRING_TYPE);
+        ListTag loreList = display.getList(ItemStack.TAG_LORE, Tag.TAG_STRING);
         for (int i = 0; i < loreList.size(); i++) {
             String str = loreList.getString(i).toLowerCase(java.util.Locale.ROOT);
             String compact = str.replace(" ", "");
@@ -174,11 +191,11 @@ public class StoredCountUtils {
             return false;
         }
         //? if >=1.20.5 {
-        LoreComponent lore = stack.get(DataComponentTypes.LORE);
+        ItemLore lore = stack.get(DataComponents.LORE);
         if (lore == null) {
             return false;
         }
-        for (Text line : lore.lines()) {
+        for (Component line : lore.lines()) {
             String str = line.getString().toLowerCase(java.util.Locale.ROOT);
             if (str.contains("создать предмет") || str.contains("створити предмет") || str.contains("craft item") || (str.contains("создать") && str.contains("лкм"))) {
                 return true;
@@ -186,11 +203,11 @@ public class StoredCountUtils {
         }
         return false;
         //?} else {
-        /*NbtCompound display = stack.getSubNbt(ItemStack.DISPLAY_KEY);
-        if (display == null || !display.contains(ItemStack.LORE_KEY, NbtElement.LIST_TYPE)) {
+        /*CompoundTag display = stack.getTagElement(ItemStack.TAG_DISPLAY);
+        if (display == null || !display.contains(ItemStack.TAG_LORE, Tag.TAG_LIST)) {
             return false;
         }
-        NbtList loreList = display.getList(ItemStack.LORE_KEY, NbtElement.STRING_TYPE);
+        ListTag loreList = display.getList(ItemStack.TAG_LORE, Tag.TAG_STRING);
         for (int i = 0; i < loreList.size(); i++) {
             String str = loreList.getString(i).toLowerCase(java.util.Locale.ROOT);
             if (str.contains("создать предмет") || str.contains("створити предмет") || str.contains("craft item") || (str.contains("создать") && str.contains("лкм"))) {
@@ -213,11 +230,11 @@ public class StoredCountUtils {
 
     public static Long getStoredCount(ItemStack stack) {
         //? if >=1.20.5 {
-        LoreComponent lore = stack.get(DataComponentTypes.LORE);
+        ItemLore lore = stack.get(DataComponents.LORE);
         if (lore == null) {
             return null;
         }
-        for (Text line : lore.lines()) {
+        for (Component line : lore.lines()) {
             Long parsed = extractStoredCount(line.getString());
             if (parsed != null) {
                 return parsed;
@@ -228,11 +245,11 @@ public class StoredCountUtils {
         /*if (stack == null) {
             return null;
         }
-        NbtCompound display = stack.getSubNbt(ItemStack.DISPLAY_KEY);
-        if (display == null || !display.contains(ItemStack.LORE_KEY, NbtElement.LIST_TYPE)) {
+        CompoundTag display = stack.getTagElement(ItemStack.TAG_DISPLAY);
+        if (display == null || !display.contains(ItemStack.TAG_LORE, Tag.TAG_LIST)) {
             return null;
         }
-        NbtList loreList = display.getList(ItemStack.LORE_KEY, NbtElement.STRING_TYPE);
+        ListTag loreList = display.getList(ItemStack.TAG_LORE, Tag.TAG_STRING);
         for (int i = 0; i < loreList.size(); i++) {
             Long parsed = extractStoredCount(loreList.getString(i));
             if (parsed != null) {
@@ -292,20 +309,24 @@ public class StoredCountUtils {
         }
     }
 
-    public static boolean isTerminalTitle(Text title) {
+    public static boolean isTerminalTitle(Component title) {
         if (title == null) {
             return false;
         }
         return containsInterfacesFont(title, null);
     }
 
-    private static boolean containsInterfacesFont(Text text, Style parentStyle) {
-        Style effectiveStyle = parentStyle != null ? text.getStyle().withParent(parentStyle) : text.getStyle();
+    private static boolean containsInterfacesFont(Component text, Style parentStyle) {
+        Style effectiveStyle = parentStyle != null ? text.getStyle().applyTo(parentStyle) : text.getStyle();
+        //? if >=1.21.11 {
         Identifier font = ModUtils.normalizeFontIdentifier(ModUtils.getFontIdentifier(effectiveStyle));
+        //?} else {
+        /*ResourceLocation font = ModUtils.normalizeFontIdentifier(ModUtils.getFontIdentifier(effectiveStyle));
+        *///?}
         if (font != null && "electric_storage".equals(font.getNamespace()) && "interfaces".equals(font.getPath())) {
             return true;
         }
-        for (Text child : text.getSiblings()) {
+        for (Component child : text.getSiblings()) {
             if (containsInterfacesFont(child, effectiveStyle)) {
                 return true;
             }
@@ -313,7 +334,7 @@ public class StoredCountUtils {
         return false;
     }
 
-    public static Text cleanTitle(Text title) {
+    public static Component cleanTitle(Component title) {
         return title;
     }
 }

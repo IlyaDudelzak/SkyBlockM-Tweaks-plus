@@ -4,22 +4,8 @@ import despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils;
 import despairscent.skyblockm.tweaks.features.renderiteminside.ItemInsideResolver;
 
 //? if >=1.21.11 {
-
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
 import org.joml.Matrix3x2fStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,20 +14,43 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
 import java.util.List;
+import net.minecraft.client.Minecraft;
+//? if >=26.1 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
+import net.minecraft.client.gui.GuiGraphics;
+//?}
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomModelData;
+import net.minecraft.world.level.Level;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(DrawContext.class)
+//? if >=26.1 {
+/*@Mixin(GuiGraphicsExtractor.class)
+*///?} else {
+@Mixin(GuiGraphics.class)
+//?}
 public abstract class DrawContextMixin {
 
-    @Shadow @Final private MinecraftClient client;
+    @Shadow @Final private Minecraft minecraft;
 
-    @Shadow @Final private Matrix3x2fStack matrices;
+    @Shadow @Final private Matrix3x2fStack pose;
 
-    @Shadow protected abstract void drawItem(LivingEntity entity, World world, ItemStack stack, int x, int y, int seed);
+    //? if >=26.1 {
+    /*@Shadow protected abstract void item(LivingEntity entity, Level world, ItemStack stack, int x, int y, int seed);
+    *///?} else {
+    @Shadow protected abstract void renderItem(LivingEntity entity, Level world, ItemStack stack, int x, int y, int seed);
+    //?}
 
     @Unique
     private boolean isRenderingItemInside = false;
@@ -49,21 +58,26 @@ public abstract class DrawContextMixin {
     @Unique
     private boolean didPushOriginalMatrix = false;
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;III)V",
+    //? if >=26.1 {
+    /*@Inject(method = "item(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;III)V",
             at = @At("HEAD"), cancellable = true)
-    private void drawItemInjectHead(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
+    *///?} else {
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;III)V",
+            at = @At("HEAD"), cancellable = true)
+    //?}
+    private void drawItemInjectHead(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
         if (isRenderingItemInside) {
             return;
         }
         if (!CONFIG.renderItemInside.enabled ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_MODEL_DATA) ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_DATA)) {
+                !itemStack.has(DataComponents.CUSTOM_MODEL_DATA) ||
+                !itemStack.has(DataComponents.CUSTOM_DATA)) {
             return;
         }
 
-        CustomModelDataComponent cmd = itemStack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+        CustomModelData cmd = itemStack.get(DataComponents.CUSTOM_MODEL_DATA);
         int modelId = (cmd != null && cmd.getFloat(0) != null) ? Math.round(cmd.getFloat(0)) : 0;
-        NbtCompound customData = itemStack.get(DataComponentTypes.CUSTOM_DATA).copyNbt();
+        CompoundTag customData = itemStack.get(DataComponents.CUSTOM_DATA).copyTag();
 
         ItemStack itemInside;
         boolean drawOriginal;
@@ -102,22 +116,30 @@ public abstract class DrawContextMixin {
         }
 
         if (bgColor >>> 24 != 0) {
-            ((DrawContext) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+            //? if >=26.1 {
+            /*((GuiGraphicsExtractor) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+            *///?} else {
+            ((GuiGraphics) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+            //?}
         }
 
         if (itemInside != null && !itemInside.isEmpty()) {
             isRenderingItemInside = true;
             try {
-                this.drawItem(entity, world, itemInside, x, y, seed);
+                //? if >=26.1 {
+                /*this.item(entity, world, itemInside, x, y, seed);
+                *///?} else {
+                this.renderItem(entity, world, itemInside, x, y, seed);
+                //?}
             } finally {
                 isRenderingItemInside = false;
             }
 
             if (drawOriginal) {
-                this.matrices.pushMatrix();
-                this.matrices.translate(x + 8.0f, y);
-                this.matrices.scale(0.5f, 0.5f);
-                this.matrices.translate(-x, -y);
+                this.pose.pushMatrix();
+                this.pose.translate(x + 8.0f, y);
+                this.pose.scale(0.5f, 0.5f);
+                this.pose.translate(-x, -y);
                 didPushOriginalMatrix = true;
             } else {
                 ci.cancel();
@@ -125,43 +147,49 @@ public abstract class DrawContextMixin {
         }
     }
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;III)V",
+    //? if >=26.1 {
+    /*@Inject(method = "item(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;III)V",
             at = @At("RETURN"))
-    private void drawItemInjectReturn(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
+    *///?} else {
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;III)V",
+            at = @At("RETURN"))
+    //?}
+    private void drawItemInjectReturn(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
         if (didPushOriginalMatrix) {
-            this.matrices.popMatrix();
+            this.pose.popMatrix();
             didPushOriginalMatrix = false;
         }
     }
 
     @Unique
     private static boolean testRender(Config.RenderItemInsideItemSetup itemSetup) {
+        net.minecraft.client.gui.screens.Screen screen = ModUtils.getScreen(CLIENT);
         return itemSetup.enabled && (itemSetup.renderAlways ||
-                (CLIENT.currentScreen != null && ModUtils.hasShiftDown()) ||
+                (screen != null && ModUtils.hasShiftDown()) ||
                 (itemSetup instanceof Config.RenderItemInsideItemSetupEsPattern itemSetupEsPattern &&
-                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.currentScreen, "electric_storage:interfaces", "\u0003")));
+                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(screen, "electric_storage:interfaces", "\u0003")));
     }
 
     @Unique
-    private static ItemStack itemStackFromCrystalMemory(NbtCompound nbt) {
+    private static ItemStack itemStackFromCrystalMemory(CompoundTag nbt) {
         Item item;
         int modelId;
         item_definition:
         {
-            if (nbt.getCompoundOrEmpty("StoredItem_Display") instanceof NbtCompound nbtStoredItem &&
+            if (nbt.getCompoundOrEmpty("StoredItem_Display") instanceof CompoundTag nbtStoredItem &&
                     nbtStoredItem.contains("id") &&
                     nbtStoredItem.contains("CustomModelData")) {
-                item = Registries.ITEM.get(Identifier.tryParse(nbtStoredItem.getString("id", "")));
+                item = BuiltInRegistries.ITEM.getValue(Identifier.tryParse(nbtStoredItem.getStringOr("id", "")));
                 if (item != Items.AIR) {
-                    modelId = nbtStoredItem.getInt("CustomModelData", 0);
+                    modelId = nbtStoredItem.getIntOr("CustomModelData", 0);
                     break item_definition;
                 }
             }
 
             if (nbt.contains("StoredItem")) {
-                String identifierStr = nbt.getString("StoredItem", "");
+                String identifierStr = nbt.getStringOr("StoredItem", "");
 
-                item = Registries.ITEM.get(Identifier.tryParse(identifierStr));
+                item = BuiltInRegistries.ITEM.getValue(Identifier.tryParse(identifierStr));
                 if (item != Items.AIR) {
                     modelId = 0;
                     break item_definition;
@@ -209,23 +237,27 @@ public abstract class DrawContextMixin {
 
         ItemStack stack = new ItemStack(item);
         if (modelId != 0) {
-            stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(List.of((float) modelId), List.of(), List.of(), List.of()));
+            stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of((float) modelId), List.of(), List.of(), List.of()));
         }
         return stack;
     }
 
     @Unique
-    private static ItemStack itemStackFromNbtPre1_20_5(NbtCompound stackNbt) {
+    private static ItemStack itemStackFromNbtPre1_20_5(CompoundTag stackNbt) {
         return ItemInsideResolver.resolveItemInside(stackNbt);
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyVariable(
-            method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            //? if >=26.1 {
+            /*method = "itemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
+            *///?} else {
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
+            //?}
             at = @org.spongepowered.asm.mixin.injection.At("HEAD"),
             argsOnly = true,
             ordinal = 0
     )
-    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
+    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             if (StoredCountUtils.hasAnyTerminalOverlay(stack)) {
                 return "";
@@ -235,10 +267,14 @@ public abstract class DrawContextMixin {
     }
 
     @org.spongepowered.asm.mixin.injection.Inject(
-            method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            //? if >=26.1 {
+            /*method = "itemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
+            *///?} else {
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
+            //?}
             at = @org.spongepowered.asm.mixin.injection.At("TAIL")
     )
-    private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+    private void drawStoredCountOverlay(net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             String count = StoredCountUtils.getStoredCountFormatted(stack);
             boolean hasAutocraft = StoredCountUtils.hasAutocraft(stack);
@@ -261,23 +297,27 @@ public abstract class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = isPlus ? 1.0f : 0.58f;
                 }
-                this.matrices.pushMatrix();
-                this.matrices.translate(x, y);
-                this.matrices.scale(scale, scale);
+                this.pose.pushMatrix();
+                this.pose.translate(x, y);
+                this.pose.scale(scale, scale);
                 int textX;
                 if (!right) {
                     textX = 0;
                 } else {
-                    textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
+                    textX = isPlus ? (int) ((17.0f / scale) - textRenderer.width(count)) : (int) ((16.0f / scale) - textRenderer.width(count) - 0.5f);
                 }
                 int textY;
                 if (upper) {
                     textY = 0;
                 } else {
-                    textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
+                    textY = isPlus ? (int) ((17.0f / scale) - textRenderer.lineHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.lineHeight + 0.5f);
                 }
-                ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
-                this.matrices.popMatrix();
+                //? if >=26.1 {
+                /*((GuiGraphicsExtractor) (Object) this).text(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
+                *///?} else {
+                ((GuiGraphics) (Object) this).drawString(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
+                //?}
+                this.pose.popMatrix();
             }
 
             if (hasAutocraft) {
@@ -285,35 +325,25 @@ public abstract class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = 1.0f;
                 }
-                this.matrices.pushMatrix();
-                this.matrices.translate(x, y);
-                this.matrices.scale(scale, scale);
-                int textX = (int) ((17.0f / scale) - textRenderer.getWidth("+"));
+                this.pose.pushMatrix();
+                this.pose.translate(x, y);
+                this.pose.scale(scale, scale);
+                int textX = (int) ((17.0f / scale) - textRenderer.width("+"));
                 int textY = 0;
-                ((DrawContext) (Object) this).drawText(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
-                this.matrices.popMatrix();
+                //? if >=26.1 {
+                /*((GuiGraphicsExtractor) (Object) this).text(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
+                *///?} else {
+                ((GuiGraphics) (Object) this).drawString(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
+                //?}
+                this.pose.popMatrix();
             }
         }
     }
 
 }
 //?} elif =1.21.8 {
-/*
-import despairscent.skyblockm.tweaks.ModUtils;
+/*import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
 import org.joml.Matrix3x2fStack;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -322,20 +352,32 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomModelData;
+import net.minecraft.world.level.Level;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(DrawContext.class)
+@Mixin(GuiGraphics.class)
 public abstract class DrawContextMixin {
 
-    @Shadow @Final private MinecraftClient client;
+    @Shadow @Final private Minecraft minecraft;
 
-    @Shadow @Final private Matrix3x2fStack matrices;
+    @Shadow @Final private Matrix3x2fStack pose;
 
-    @Shadow protected abstract void drawItem(LivingEntity entity, World world, ItemStack stack, int x, int y, int seed);
+    @Shadow protected abstract void renderItem(LivingEntity entity, Level world, ItemStack stack, int x, int y, int seed);
 
     @Unique
     private boolean isRenderingItemInside = false;
@@ -343,21 +385,21 @@ public abstract class DrawContextMixin {
     @Unique
     private boolean didPushOriginalMatrix = false;
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;III)V",
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;III)V",
             at = @At("HEAD"), cancellable = true)
-    private void drawItemInjectHead(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
+    private void drawItemInjectHead(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
         if (isRenderingItemInside) {
             return;
         }
         if (!CONFIG.renderItemInside.enabled ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_MODEL_DATA) ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_DATA)) {
+                !itemStack.has(DataComponents.CUSTOM_MODEL_DATA) ||
+                !itemStack.has(DataComponents.CUSTOM_DATA)) {
             return;
         }
 
-        CustomModelDataComponent cmd = itemStack.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+        CustomModelData cmd = itemStack.get(DataComponents.CUSTOM_MODEL_DATA);
         int modelId = (cmd != null && cmd.getFloat(0) != null) ? Math.round(cmd.getFloat(0)) : 0;
-        NbtCompound customData = itemStack.get(DataComponentTypes.CUSTOM_DATA).getNbt();
+        CompoundTag customData = itemStack.get(DataComponents.CUSTOM_DATA).getUnsafe();
 
         ItemStack itemInside;
         boolean drawOriginal;
@@ -396,22 +438,22 @@ public abstract class DrawContextMixin {
         }
 
         if (bgColor >>> 24 != 0) {
-            ((DrawContext) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+            ((GuiGraphics) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
         }
 
         if (itemInside != null && !itemInside.isEmpty()) {
             isRenderingItemInside = true;
             try {
-                this.drawItem(entity, world, itemInside, x, y, seed);
+                this.renderItem(entity, world, itemInside, x, y, seed);
             } finally {
                 isRenderingItemInside = false;
             }
 
             if (drawOriginal) {
-                this.matrices.pushMatrix();
-                this.matrices.translate(x + 8.0f, y);
-                this.matrices.scale(0.5f, 0.5f);
-                this.matrices.translate(-x, -y);
+                this.pose.pushMatrix();
+                this.pose.translate(x + 8.0f, y);
+                this.pose.scale(0.5f, 0.5f);
+                this.pose.translate(-x, -y);
                 didPushOriginalMatrix = true;
             } else {
                 ci.cancel();
@@ -419,11 +461,11 @@ public abstract class DrawContextMixin {
         }
     }
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;III)V",
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;III)V",
             at = @At("RETURN"))
-    private void drawItemInjectReturn(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
+    private void drawItemInjectReturn(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, CallbackInfo ci) {
         if (didPushOriginalMatrix) {
-            this.matrices.popMatrix();
+            this.pose.popMatrix();
             didPushOriginalMatrix = false;
         }
     }
@@ -431,31 +473,31 @@ public abstract class DrawContextMixin {
     @Unique
     private static boolean testRender(Config.RenderItemInsideItemSetup itemSetup) {
         return itemSetup.enabled && (itemSetup.renderAlways ||
-                (CLIENT.currentScreen != null && Screen.hasShiftDown()) ||
+                (CLIENT.screen != null && Screen.hasShiftDown()) ||
                 (itemSetup instanceof Config.RenderItemInsideItemSetupEsPattern itemSetupEsPattern &&
-                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.currentScreen, "electric_storage:interfaces", "\u0003")));
+                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.screen, "electric_storage:interfaces", "\u0003")));
     }
 
     @Unique
-    private static ItemStack itemStackFromCrystalMemory(NbtCompound nbt) {
+    private static ItemStack itemStackFromCrystalMemory(CompoundTag nbt) {
         Item item;
         int modelId;
         item_definition:
         {
-            if (nbt.getCompoundOrEmpty("StoredItem_Display") instanceof NbtCompound nbtStoredItem &&
+            if (nbt.getCompoundOrEmpty("StoredItem_Display") instanceof CompoundTag nbtStoredItem &&
                     nbtStoredItem.contains("id") &&
                     nbtStoredItem.contains("CustomModelData")) {
-                item = Registries.ITEM.get(Identifier.tryParse(nbtStoredItem.getString("id", "")));
+                item = BuiltInRegistries.ITEM.getValue(ResourceLocation.tryParse(nbtStoredItem.getStringOr("id", "")));
                 if (item != Items.AIR) {
-                    modelId = nbtStoredItem.getInt("CustomModelData", 0);
+                    modelId = nbtStoredItem.getIntOr("CustomModelData", 0);
                     break item_definition;
                 }
             }
 
             if (nbt.contains("StoredItem")) {
-                String identifierStr = nbt.getString("StoredItem", "");
+                String identifierStr = nbt.getStringOr("StoredItem", "");
 
-                item = Registries.ITEM.get(Identifier.tryParse(identifierStr));
+                item = BuiltInRegistries.ITEM.getValue(ResourceLocation.tryParse(identifierStr));
                 if (item != Items.AIR) {
                     modelId = 0;
                     break item_definition;
@@ -503,23 +545,23 @@ public abstract class DrawContextMixin {
 
         ItemStack stack = new ItemStack(item);
         if (modelId != 0) {
-            stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(List.of((float) modelId), List.of(), List.of(), List.of()));
+            stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of((float) modelId), List.of(), List.of(), List.of()));
         }
         return stack;
     }
 
     @Unique
-    private static ItemStack itemStackFromNbtPre1_20_5(NbtCompound stackNbt) {
+    private static ItemStack itemStackFromNbtPre1_20_5(CompoundTag stackNbt) {
         return ItemInsideResolver.resolveItemInside(stackNbt);
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyVariable(
-            method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("HEAD"),
             argsOnly = true,
             ordinal = 0
     )
-    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
+    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             if (StoredCountUtils.hasAnyTerminalOverlay(stack)) {
                 return "";
@@ -529,10 +571,10 @@ public abstract class DrawContextMixin {
     }
 
     @org.spongepowered.asm.mixin.injection.Inject(
-            method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("TAIL")
     )
-    private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+    private void drawStoredCountOverlay(net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             String count = StoredCountUtils.getStoredCountFormatted(stack);
             boolean hasAutocraft = StoredCountUtils.hasAutocraft(stack);
@@ -555,23 +597,23 @@ public abstract class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = isPlus ? 1.0f : 0.58f;
                 }
-                this.matrices.pushMatrix();
-                this.matrices.translate(x, y);
-                this.matrices.scale(scale, scale);
+                this.pose.pushMatrix();
+                this.pose.translate(x, y);
+                this.pose.scale(scale, scale);
                 int textX;
                 if (!right) {
                     textX = 0;
                 } else {
-                    textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
+                    textX = isPlus ? (int) ((17.0f / scale) - textRenderer.width(count)) : (int) ((16.0f / scale) - textRenderer.width(count) - 0.5f);
                 }
                 int textY;
                 if (upper) {
                     textY = 0;
                 } else {
-                    textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
+                    textY = isPlus ? (int) ((17.0f / scale) - textRenderer.lineHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.lineHeight + 0.5f);
                 }
-                ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
-                this.matrices.popMatrix();
+                ((GuiGraphics) (Object) this).drawString(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
+                this.pose.popMatrix();
             }
 
             if (hasAutocraft) {
@@ -579,44 +621,40 @@ public abstract class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = 1.0f;
                 }
-                this.matrices.pushMatrix();
-                this.matrices.translate(x, y);
-                this.matrices.scale(scale, scale);
-                int textX = (int) ((17.0f / scale) - textRenderer.getWidth("+"));
+                this.pose.pushMatrix();
+                this.pose.translate(x, y);
+                this.pose.scale(scale, scale);
+                int textX = (int) ((17.0f / scale) - textRenderer.width("+"));
                 int textY = 0;
-                ((DrawContext) (Object) this).drawText(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
-                this.matrices.popMatrix();
+                ((GuiGraphics) (Object) this).drawString(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
+                this.pose.popMatrix();
             }
         }
     }
 
 }
 *///?} elif =1.21.3 {
-/*
+/*import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomModelData;
+import net.minecraft.world.level.Level;
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.render.DiffuseLighting;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.ItemRenderer;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.ModelTransformationMode;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -625,30 +663,32 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(DrawContext.class)
+@Mixin(GuiGraphics.class)
 public class DrawContextMixin {
 
-    @Shadow @Final private MinecraftClient client;
+    @Shadow @Final private Minecraft minecraft;
 
-    @Shadow @Final private MatrixStack matrices;
+    @Shadow @Final private PoseStack pose;
 
-    @Shadow @Final private VertexConsumerProvider.Immediate vertexConsumers;
+    @Shadow @Final private MultiBufferSource.BufferSource bufferSource;
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;IIII)V",
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V",
             at = @At("HEAD"))
-    private void drawItemInjectHead(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, int z, CallbackInfo ci) {
+    private void drawItemInjectHead(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, int z, CallbackInfo ci) {
         if (!CONFIG.renderItemInside.enabled ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_MODEL_DATA) ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_DATA)) {
+                !itemStack.has(DataComponents.CUSTOM_MODEL_DATA) ||
+                !itemStack.has(DataComponents.CUSTOM_DATA)) {
             return;
         }
 
-        int modelId = itemStack.get(DataComponentTypes.CUSTOM_MODEL_DATA).value();
-        NbtCompound customData = itemStack.get(DataComponentTypes.CUSTOM_DATA).getNbt();
+        int modelId = itemStack.get(DataComponents.CUSTOM_MODEL_DATA).value();
+        CompoundTag customData = itemStack.get(DataComponents.CUSTOM_DATA).getUnsafe();
 
         int bgColor;
         if (itemStack.getItem() == Items.PAPER && modelId == 7301) {
@@ -674,129 +714,129 @@ public class DrawContextMixin {
         }
 
         if (bgColor >>> 24 != 0) {
-            this.matrices.push();
-            this.matrices.translate(x, y, 1);
-            ((DrawContext) (Object) this).fill(RenderLayer.getGuiOverlay(),0, 0, 16, 16, bgColor);
-            this.matrices.pop();
+            this.pose.pushPose();
+            this.pose.translate(x, y, 1);
+            ((GuiGraphics) (Object) this).fill(RenderType.guiOverlay(),0, 0, 16, 16, bgColor);
+            this.pose.popPose();
         }
     }
 
     @Redirect(
-            method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;IIII)V",
+            method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/ItemRenderer;renderItem(Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ModelTransformationMode;ZLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;IILnet/minecraft/client/render/model/BakedModel;)V"
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V"
             )
     )
-    private void redirectRenderItem(ItemRenderer itemRenderer, ItemStack stack, ModelTransformationMode renderMode, boolean leftHanded, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, int overlay, BakedModel model, LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, int z) {
+    private void redirectRenderItem(ItemRenderer itemRenderer, ItemStack stack, ItemDisplayContext renderMode, boolean leftHanded, PoseStack matrices, MultiBufferSource vertexConsumers, int light, int overlay, BakedModel model, LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, int z) {
         if (!CONFIG.renderItemInside.enabled ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_MODEL_DATA) ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_DATA)) {
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                !itemStack.has(DataComponents.CUSTOM_MODEL_DATA) ||
+                !itemStack.has(DataComponents.CUSTOM_DATA)) {
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
 
-        int modelId = itemStack.get(DataComponentTypes.CUSTOM_MODEL_DATA).value();
-        NbtCompound customData = itemStack.get(DataComponentTypes.CUSTOM_DATA).getNbt();
+        int modelId = itemStack.get(DataComponents.CUSTOM_MODEL_DATA).value();
+        CompoundTag customData = itemStack.get(DataComponents.CUSTOM_DATA).getUnsafe();
 
         ItemStack itemInside;
         boolean drawOriginal;
         if (itemStack.getItem() == Items.PAPER && modelId == 7301) {
             if (!customData.contains("ElectricStorage.RecipeResults") ||
                     !testRender(CONFIG.renderItemInside.esPattern)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.esPattern.drawOriginal;
             itemInside = itemStackFromNbtPre1_20_5(
-                    customData.getList("ElectricStorage.RecipeResults", NbtElement.COMPOUND_TYPE)
+                    customData.getList("ElectricStorage.RecipeResults", Tag.TAG_COMPOUND)
                             .getCompound(0));
         } else if (itemStack.getItem() == Items.BARRIER && ((modelId >= 1010 && modelId <= 1013) || (modelId >= 1020 && modelId <= 1023))) {
             if (!customData.contains("ItemStack") ||
                     !testRender(CONFIG.renderItemInside.storage)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.storage.drawOriginal;
             itemInside = itemStackFromNbtPre1_20_5(customData.getCompound("ItemStack"));
         } else if (itemStack.getItem() == Items.IRON_HORSE_ARMOR && modelId == 2001) {
             if (!testRender(CONFIG.renderItemInside.crystalMemory)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.crystalMemory.drawOriginal;
             itemInside = itemStackFromCrystalMemory(customData);
             if (itemInside == null) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
         } else {
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
 
-        BakedModel itemInsideModel = this.client.getItemRenderer().getModel(itemInside, world, entity, seed);
+        BakedModel itemInsideModel = this.minecraft.getItemRenderer().getModel(itemInside, world, entity, seed);
 
-        if (itemInsideModel.isSideLit()) {
-            DiffuseLighting.enableGuiDepthLighting();
+        if (itemInsideModel.usesBlockLight()) {
+            Lighting.setupFor3DItems();
         } else {
-            DiffuseLighting.disableGuiDepthLighting();
+            Lighting.setupForFlatItems();
         }
 
-        itemRenderer.renderItem(itemInside, ModelTransformationMode.GUI, false, matrices, vertexConsumers, light, overlay, itemInsideModel);
-        ((DrawContext) (Object) this).draw();
+        itemRenderer.render(itemInside, ItemDisplayContext.GUI, false, matrices, vertexConsumers, light, overlay, itemInsideModel);
+        ((GuiGraphics) (Object) this).flush();
 
         if (drawOriginal) {
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(0.25f, -0.25f, 1f);
             matrices.scale(0.5f, 0.5f, 1f);
 
-            if (model.isSideLit()) {
-                DiffuseLighting.enableGuiDepthLighting();
+            if (model.usesBlockLight()) {
+                Lighting.setupFor3DItems();
             } else {
-                DiffuseLighting.disableGuiDepthLighting();
+                Lighting.setupForFlatItems();
             }
 
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
-            ((DrawContext) (Object) this).draw();
-            matrices.pop();
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            ((GuiGraphics) (Object) this).flush();
+            matrices.popPose();
         }
 
-        if (model.isSideLit()) {
-            DiffuseLighting.enableGuiDepthLighting();
+        if (model.usesBlockLight()) {
+            Lighting.setupFor3DItems();
         } else {
-            DiffuseLighting.disableGuiDepthLighting();
+            Lighting.setupForFlatItems();
         }
     }
 
     @Unique
     private static boolean testRender(Config.RenderItemInsideItemSetup itemSetup) {
         return itemSetup.enabled && (itemSetup.renderAlways ||
-                (CLIENT.currentScreen != null && Screen.hasShiftDown()) ||
+                (CLIENT.screen != null && Screen.hasShiftDown()) ||
                 (itemSetup instanceof Config.RenderItemInsideItemSetupEsPattern itemSetupEsPattern &&
-                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.currentScreen, "electric_storage:interfaces", "\u0003")));
+                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.screen, "electric_storage:interfaces", "\u0003")));
     }
 
     @Unique
-    private static ItemStack itemStackFromCrystalMemory(NbtCompound nbt) {
+    private static ItemStack itemStackFromCrystalMemory(CompoundTag nbt) {
         Item item;
         int modelId;
         item_definition:
         {
-            if (nbt.get("StoredItem_Display") instanceof NbtCompound nbtStoredItem &&
-                    nbtStoredItem.contains("id", NbtElement.STRING_TYPE) &&
-                    nbtStoredItem.contains("CustomModelData", NbtElement.NUMBER_TYPE)) {
-                item = Registries.ITEM.get(Identifier.tryParse(nbtStoredItem.getString("id")));
+            if (nbt.get("StoredItem_Display") instanceof CompoundTag nbtStoredItem &&
+                    nbtStoredItem.contains("id", Tag.TAG_STRING) &&
+                    nbtStoredItem.contains("CustomModelData", Tag.TAG_ANY_NUMERIC)) {
+                item = BuiltInRegistries.ITEM.getValue(ResourceLocation.tryParse(nbtStoredItem.getString("id")));
                 if (item != Items.AIR) {
                     modelId = nbtStoredItem.getInt("CustomModelData");
                     break item_definition;
                 }
             }
 
-            if (nbt.contains("StoredItem", NbtElement.STRING_TYPE)) {
+            if (nbt.contains("StoredItem", Tag.TAG_STRING)) {
                 String identifierStr = nbt.getString("StoredItem");
 
-                item = Registries.ITEM.get(Identifier.tryParse(identifierStr));
+                item = BuiltInRegistries.ITEM.getValue(ResourceLocation.tryParse(identifierStr));
                 if (item != Items.AIR) {
                     modelId = 0;
                     break item_definition;
@@ -844,23 +884,23 @@ public class DrawContextMixin {
 
         ItemStack stack = new ItemStack(item);
         if (modelId != 0) {
-            stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(modelId));
+            stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(modelId));
         }
         return stack;
     }
 
     @Unique
-    private static ItemStack itemStackFromNbtPre1_20_5(NbtCompound stackNbt) {
+    private static ItemStack itemStackFromNbtPre1_20_5(CompoundTag stackNbt) {
         return ItemInsideResolver.resolveItemInside(stackNbt);
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyVariable(
-            method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("HEAD"),
             argsOnly = true,
             ordinal = 0
     )
-    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
+    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack) != null || despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
                 return "";
@@ -870,10 +910,10 @@ public class DrawContextMixin {
     }
 
     @org.spongepowered.asm.mixin.injection.Inject(
-            method = "drawStackOverlay(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("TAIL")
     )
-    private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+    private void drawStoredCountOverlay(net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             String count = despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack);
             if (count != null) {
@@ -882,13 +922,13 @@ public class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = isPlus ? 1.0f : 0.58f;
                 }
-                this.matrices.push();
-                this.matrices.translate(x, y, 200.0f);
-                this.matrices.scale(scale, scale, 1.0f);
-                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
-                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
-                ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
-                this.matrices.pop();
+                this.pose.pushPose();
+                this.pose.translate(x, y, 200.0f);
+                this.pose.scale(scale, scale, 1.0f);
+                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.width(count)) : (int) ((16.0f / scale) - textRenderer.width(count) - 0.5f);
+                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.lineHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.lineHeight + 0.5f);
+                ((GuiGraphics) (Object) this).drawString(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
+                this.pose.popPose();
             }
 
             if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
@@ -896,43 +936,40 @@ public class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = 1.0f;
                 }
-                this.matrices.push();
-                this.matrices.translate(x, y, 200.0f);
-                this.matrices.scale(scale, scale, 1.0f);
-                int textX = (int) ((17.0f / scale) - textRenderer.getWidth("+"));
+                this.pose.pushPose();
+                this.pose.translate(x, y, 200.0f);
+                this.pose.scale(scale, scale, 1.0f);
+                int textX = (int) ((17.0f / scale) - textRenderer.width("+"));
                 int textY = 0;
-                ((DrawContext) (Object) this).drawText(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
-                this.matrices.pop();
+                ((GuiGraphics) (Object) this).drawString(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
+                this.pose.popPose();
             }
         }
     }
 
 }
 *///?} elif =1.21.1 {
-/*import despairscent.skyblockm.tweaks.ModUtils;
+/*import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomModelData;
+import net.minecraft.world.level.Level;
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.render.DiffuseLighting;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.ItemRenderer;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.json.ModelTransformationMode;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.CustomModelDataComponent;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -941,28 +978,30 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(DrawContext.class)
+@Mixin(GuiGraphics.class)
 public class DrawContextMixin {
 
-    @Shadow @Final private MinecraftClient client;
+    @Shadow @Final private Minecraft minecraft;
 
-    @Shadow @Final private MatrixStack matrices;
+    @Shadow @Final private PoseStack pose;
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;IIII)V",
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V",
             at = @At("HEAD"))
-    private void drawItemInjectHead(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, int z, CallbackInfo ci) {
+    private void drawItemInjectHead(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, int z, CallbackInfo ci) {
         if (!CONFIG.renderItemInside.enabled ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_MODEL_DATA) ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_DATA)) {
+                !itemStack.has(DataComponents.CUSTOM_MODEL_DATA) ||
+                !itemStack.has(DataComponents.CUSTOM_DATA)) {
             return;
         }
 
-        int modelId = itemStack.get(DataComponentTypes.CUSTOM_MODEL_DATA).value();
-        NbtCompound customData = itemStack.get(DataComponentTypes.CUSTOM_DATA).getNbt();
+        int modelId = itemStack.get(DataComponents.CUSTOM_MODEL_DATA).value();
+        CompoundTag customData = itemStack.get(DataComponents.CUSTOM_DATA).getUnsafe();
 
         int bgColor;
         if (itemStack.getItem() == Items.PAPER && modelId == 7301) {
@@ -988,129 +1027,129 @@ public class DrawContextMixin {
         }
 
         if (bgColor >>> 24 != 0) {
-            this.matrices.push();
-            this.matrices.translate(x, y, 1);
-            ((DrawContext) (Object) this).fill(RenderLayer.getGuiOverlay(),0, 0, 16, 16, bgColor);
-            this.matrices.pop();
+            this.pose.pushPose();
+            this.pose.translate(x, y, 1);
+            ((GuiGraphics) (Object) this).fill(RenderType.guiOverlay(),0, 0, 16, 16, bgColor);
+            this.pose.popPose();
         }
     }
 
     @Redirect(
-            method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;IIII)V",
+            method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/ItemRenderer;renderItem(Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/render/model/json/ModelTransformationMode;ZLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;IILnet/minecraft/client/render/model/BakedModel;)V"
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V"
             )
     )
-    private void redirectRenderItem(ItemRenderer itemRenderer, ItemStack stack, ModelTransformationMode renderMode, boolean leftHanded, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, int overlay, BakedModel model, LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, int z) {
+    private void redirectRenderItem(ItemRenderer itemRenderer, ItemStack stack, ItemDisplayContext renderMode, boolean leftHanded, PoseStack matrices, MultiBufferSource vertexConsumers, int light, int overlay, BakedModel model, LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, int z) {
         if (!CONFIG.renderItemInside.enabled ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_MODEL_DATA) ||
-                !itemStack.contains(DataComponentTypes.CUSTOM_DATA)) {
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                !itemStack.has(DataComponents.CUSTOM_MODEL_DATA) ||
+                !itemStack.has(DataComponents.CUSTOM_DATA)) {
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
 
-        int modelId = itemStack.get(DataComponentTypes.CUSTOM_MODEL_DATA).value();
-        NbtCompound customData = itemStack.get(DataComponentTypes.CUSTOM_DATA).getNbt();
+        int modelId = itemStack.get(DataComponents.CUSTOM_MODEL_DATA).value();
+        CompoundTag customData = itemStack.get(DataComponents.CUSTOM_DATA).getUnsafe();
 
         ItemStack itemInside;
         boolean drawOriginal;
         if (itemStack.getItem() == Items.PAPER && modelId == 7301) {
             if (!customData.contains("ElectricStorage.RecipeResults") ||
                     !testRender(CONFIG.renderItemInside.esPattern)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.esPattern.drawOriginal;
             itemInside = itemStackFromNbtPre1_20_5(
-                    customData.getList("ElectricStorage.RecipeResults", NbtElement.COMPOUND_TYPE)
+                    customData.getList("ElectricStorage.RecipeResults", Tag.TAG_COMPOUND)
                             .getCompound(0));
         } else if (itemStack.getItem() == Items.BARRIER && ((modelId >= 1010 && modelId <= 1013) || (modelId >= 1020 && modelId <= 1023))) {
             if (!customData.contains("ItemStack") ||
                     !testRender(CONFIG.renderItemInside.storage)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.storage.drawOriginal;
             itemInside = itemStackFromNbtPre1_20_5(customData.getCompound("ItemStack"));
         } else if (itemStack.getItem() == Items.IRON_HORSE_ARMOR && modelId == 2001) {
             if (!testRender(CONFIG.renderItemInside.crystalMemory)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.crystalMemory.drawOriginal;
             itemInside = itemStackFromCrystalMemory(customData);
             if (itemInside == null) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
         } else {
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
 
-        BakedModel itemInsideModel = this.client.getItemRenderer().getModel(itemInside, world, entity, seed);
+        BakedModel itemInsideModel = this.minecraft.getItemRenderer().getModel(itemInside, world, entity, seed);
 
-        if (itemInsideModel.isSideLit()) {
-            DiffuseLighting.enableGuiDepthLighting();
+        if (itemInsideModel.usesBlockLight()) {
+            Lighting.setupFor3DItems();
         } else {
-            DiffuseLighting.disableGuiDepthLighting();
+            Lighting.setupForFlatItems();
         }
 
-        itemRenderer.renderItem(itemInside, ModelTransformationMode.GUI, false, matrices, vertexConsumers, light, overlay, itemInsideModel);
-        ((DrawContext) (Object) this).draw();
+        itemRenderer.render(itemInside, ItemDisplayContext.GUI, false, matrices, vertexConsumers, light, overlay, itemInsideModel);
+        ((GuiGraphics) (Object) this).flush();
 
         if (drawOriginal) {
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(0.25f, -0.25f, 1f);
             matrices.scale(0.5f, 0.5f, 1f);
 
-            if (model.isSideLit()) {
-                DiffuseLighting.enableGuiDepthLighting();
+            if (model.usesBlockLight()) {
+                Lighting.setupFor3DItems();
             } else {
-                DiffuseLighting.disableGuiDepthLighting();
+                Lighting.setupForFlatItems();
             }
 
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
-            ((DrawContext) (Object) this).draw();
-            matrices.pop();
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            ((GuiGraphics) (Object) this).flush();
+            matrices.popPose();
         }
 
-        if (model.isSideLit()) {
-            DiffuseLighting.enableGuiDepthLighting();
+        if (model.usesBlockLight()) {
+            Lighting.setupFor3DItems();
         } else {
-            DiffuseLighting.disableGuiDepthLighting();
+            Lighting.setupForFlatItems();
         }
     }
 
     @Unique
     private static boolean testRender(Config.RenderItemInsideItemSetup itemSetup) {
         return itemSetup.enabled && (itemSetup.renderAlways ||
-                (CLIENT.currentScreen != null && Screen.hasShiftDown()) ||
+                (CLIENT.screen != null && Screen.hasShiftDown()) ||
                 (itemSetup instanceof Config.RenderItemInsideItemSetupEsPattern itemSetupEsPattern &&
-                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.currentScreen, "electric_storage:interfaces", "\u0003")));
+                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.screen, "electric_storage:interfaces", "\u0003")));
     }
 
     @Unique
-    private static ItemStack itemStackFromCrystalMemory(NbtCompound nbt) {
+    private static ItemStack itemStackFromCrystalMemory(CompoundTag nbt) {
         Item item;
         int modelId;
         item_definition:
         {
-            if (nbt.get("StoredItem_Display") instanceof NbtCompound nbtStoredItem &&
-                    nbtStoredItem.contains("id", NbtElement.STRING_TYPE) &&
-                    nbtStoredItem.contains("CustomModelData", NbtElement.NUMBER_TYPE)) {
-                item = Registries.ITEM.get(Identifier.tryParse(nbtStoredItem.getString("id")));
+            if (nbt.get("StoredItem_Display") instanceof CompoundTag nbtStoredItem &&
+                    nbtStoredItem.contains("id", Tag.TAG_STRING) &&
+                    nbtStoredItem.contains("CustomModelData", Tag.TAG_ANY_NUMERIC)) {
+                item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(nbtStoredItem.getString("id")));
                 if (item != Items.AIR) {
                     modelId = nbtStoredItem.getInt("CustomModelData");
                     break item_definition;
                 }
             }
 
-            if (nbt.contains("StoredItem", NbtElement.STRING_TYPE)) {
+            if (nbt.contains("StoredItem", Tag.TAG_STRING)) {
                 String identifierStr = nbt.getString("StoredItem");
 
-                item = Registries.ITEM.get(Identifier.tryParse(identifierStr));
+                item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(identifierStr));
                 if (item != Items.AIR) {
                     modelId = 0;
                     break item_definition;
@@ -1158,23 +1197,23 @@ public class DrawContextMixin {
 
         ItemStack stack = new ItemStack(item);
         if (modelId != 0) {
-            stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(modelId));
+            stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(modelId));
         }
         return stack;
     }
 
     @Unique
-    private static ItemStack itemStackFromNbtPre1_20_5(NbtCompound stackNbt) {
+    private static ItemStack itemStackFromNbtPre1_20_5(CompoundTag stackNbt) {
         return ItemInsideResolver.resolveItemInside(stackNbt);
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyVariable(
-            method = "drawItemInSlot(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("HEAD"),
             argsOnly = true,
             ordinal = 0
     )
-    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
+    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack) != null || despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
                 return "";
@@ -1184,10 +1223,10 @@ public class DrawContextMixin {
     }
 
     @org.spongepowered.asm.mixin.injection.Inject(
-            method = "drawItemInSlot(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("TAIL")
     )
-    private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+    private void drawStoredCountOverlay(net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             String count = despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack);
             if (count != null) {
@@ -1196,13 +1235,13 @@ public class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = isPlus ? 1.0f : 0.58f;
                 }
-                this.matrices.push();
-                this.matrices.translate(x, y, 200.0f);
-                this.matrices.scale(scale, scale, 1.0f);
-                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
-                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
-                ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
-                this.matrices.pop();
+                this.pose.pushPose();
+                this.pose.translate(x, y, 200.0f);
+                this.pose.scale(scale, scale, 1.0f);
+                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.width(count)) : (int) ((16.0f / scale) - textRenderer.width(count) - 0.5f);
+                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.lineHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.lineHeight + 0.5f);
+                ((GuiGraphics) (Object) this).drawString(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
+                this.pose.popPose();
             }
 
             if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
@@ -1210,42 +1249,38 @@ public class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = 1.0f;
                 }
-                this.matrices.push();
-                this.matrices.translate(x, y, 200.0f);
-                this.matrices.scale(scale, scale, 1.0f);
-                int textX = (int) ((17.0f / scale) - textRenderer.getWidth("+"));
+                this.pose.pushPose();
+                this.pose.translate(x, y, 200.0f);
+                this.pose.scale(scale, scale, 1.0f);
+                int textX = (int) ((17.0f / scale) - textRenderer.width("+"));
                 int textY = 0;
-                ((DrawContext) (Object) this).drawText(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
-                this.matrices.pop();
+                ((GuiGraphics) (Object) this).drawString(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
+                this.pose.popPose();
             }
         }
     }
 
 }
 *///?} else {
-
-/*import despairscent.skyblockm.tweaks.ModUtils;
+/*import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.Config;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.render.DiffuseLighting;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.ItemRenderer;
-import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.json.ModelTransformationMode;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -1254,21 +1289,23 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.mojang.blaze3d.platform.Lighting;
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 
-@Mixin(DrawContext.class)
+@Mixin(GuiGraphics.class)
 public class DrawContextMixin {
 
-    @Shadow @Final private MinecraftClient client;
+    @Shadow @Final private Minecraft minecraft;
 
-    @Shadow @Final private MatrixStack matrices;
+    @Shadow @Final private PoseStack pose;
 
-    @Inject(method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;IIII)V",
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V",
             at = @At("HEAD"))
-    private void drawItemInjectHead(LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, int z, CallbackInfo ci) {
-        if (!CONFIG.renderItemInside.enabled || !itemStack.hasNbt()) {
+    private void drawItemInjectHead(LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, int z, CallbackInfo ci) {
+        if (!CONFIG.renderItemInside.enabled || !itemStack.hasTag()) {
             return;
         }
 
@@ -1276,19 +1313,19 @@ public class DrawContextMixin {
 
         int bgColor;
         if (itemStack.getItem() == Items.PAPER && modelId == 7301) {
-            if (!itemStack.getNbt().contains("ElectricStorage.RecipeResults") ||
+            if (!itemStack.getTag().contains("ElectricStorage.RecipeResults") ||
                     !testRender(CONFIG.renderItemInside.esPattern)) {
                 return;
             }
             bgColor = CONFIG.renderItemInside.esPattern.bgColor;
         } else if (itemStack.getItem() == Items.BARRIER && ((modelId >= 1010 && modelId <= 1013) || (modelId >= 1020 && modelId <= 1023))) {
-            if (!itemStack.getNbt().contains("ItemStack") ||
+            if (!itemStack.getTag().contains("ItemStack") ||
                     !testRender(CONFIG.renderItemInside.storage)) {
                 return;
             }
             bgColor = CONFIG.renderItemInside.storage.bgColor;
         } else if (itemStack.getItem() == Items.IRON_HORSE_ARMOR && modelId == 2001) {
-            if (!itemStack.getNbt().contains("StoredItem") ||
+            if (!itemStack.getTag().contains("StoredItem") ||
                     !testRender(CONFIG.renderItemInside.crystalMemory)) {
                 return;
             }
@@ -1298,23 +1335,23 @@ public class DrawContextMixin {
         }
 
         if (bgColor >>> 24 != 0) {
-            this.matrices.push();
-            this.matrices.translate(x, y, 1);
-            ((DrawContext) (Object) this).fill(RenderLayer.getGuiOverlay(),0, 0, 16, 16, bgColor);
-            this.matrices.pop();
+            this.pose.pushPose();
+            this.pose.translate(x, y, 1);
+            ((GuiGraphics) (Object) this).fill(RenderType.guiOverlay(),0, 0, 16, 16, bgColor);
+            this.pose.popPose();
         }
     }
 
     @Redirect(
-            method = "drawItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/world/World;Lnet/minecraft/item/ItemStack;IIII)V",
+            method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/render/item/ItemRenderer;renderItem(Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/render/model/json/ModelTransformationMode;ZLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;IILnet/minecraft/client/render/model/BakedModel;)V"
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V"
             )
     )
-    private void redirectRenderItem(ItemRenderer itemRenderer, ItemStack stack, ModelTransformationMode renderMode, boolean leftHanded, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, int overlay, BakedModel model, LivingEntity entity, World world, ItemStack itemStack, int x, int y, int seed, int z) {
-        if (!CONFIG.renderItemInside.enabled || !itemStack.hasNbt()) {
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+    private void redirectRenderItem(ItemRenderer itemRenderer, ItemStack stack, ItemDisplayContext renderMode, boolean leftHanded, PoseStack matrices, MultiBufferSource vertexConsumers, int light, int overlay, BakedModel model, LivingEntity entity, Level world, ItemStack itemStack, int x, int y, int seed, int z) {
+        if (!CONFIG.renderItemInside.enabled || !itemStack.hasTag()) {
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
 
@@ -1323,101 +1360,101 @@ public class DrawContextMixin {
         ItemStack itemInside;
         boolean drawOriginal;
         if (itemStack.getItem() == Items.PAPER && modelId == 7301) {
-            if (!itemStack.getNbt().contains("ElectricStorage.RecipeResults") ||
+            if (!itemStack.getTag().contains("ElectricStorage.RecipeResults") ||
                     !testRender(CONFIG.renderItemInside.esPattern)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.esPattern.drawOriginal;
             itemInside = ItemInsideResolver.resolveItemInside(
-                    itemStack.getNbt().getList("ElectricStorage.RecipeResults", NbtElement.COMPOUND_TYPE)
+                    itemStack.getTag().getList("ElectricStorage.RecipeResults", Tag.TAG_COMPOUND)
                             .getCompound(0));
         } else if (itemStack.getItem() == Items.BARRIER && ((modelId >= 1010 && modelId <= 1013) || (modelId >= 1020 && modelId <= 1023))) {
-            if (!itemStack.getNbt().contains("ItemStack") ||
+            if (!itemStack.getTag().contains("ItemStack") ||
                     !testRender(CONFIG.renderItemInside.storage)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.storage.drawOriginal;
-            itemInside = ItemInsideResolver.resolveItemInside(itemStack.getNbt().getCompound("ItemStack"));
+            itemInside = ItemInsideResolver.resolveItemInside(itemStack.getTag().getCompound("ItemStack"));
         } else if (itemStack.getItem() == Items.IRON_HORSE_ARMOR && modelId == 2001) {
             if (!testRender(CONFIG.renderItemInside.crystalMemory)) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
             drawOriginal = CONFIG.renderItemInside.crystalMemory.drawOriginal;
-            itemInside = itemStackFromCrystalMemory(itemStack.getNbt());
+            itemInside = itemStackFromCrystalMemory(itemStack.getTag());
             if (itemInside == null) {
-                itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+                itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
                 return;
             }
         } else {
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
 
-        BakedModel itemInsideModel = this.client.getItemRenderer().getModel(itemInside, world, entity, seed);
+        BakedModel itemInsideModel = this.minecraft.getItemRenderer().getModel(itemInside, world, entity, seed);
 
-        if (itemInsideModel.isSideLit()) {
-            DiffuseLighting.enableGuiDepthLighting();
+        if (itemInsideModel.usesBlockLight()) {
+            Lighting.setupFor3DItems();
         } else {
-            DiffuseLighting.disableGuiDepthLighting();
+            Lighting.setupForFlatItems();
         }
 
-        itemRenderer.renderItem(itemInside, ModelTransformationMode.GUI, false, matrices, vertexConsumers, light, overlay, itemInsideModel);
-        ((DrawContext) (Object) this).draw();
+        itemRenderer.render(itemInside, ItemDisplayContext.GUI, false, matrices, vertexConsumers, light, overlay, itemInsideModel);
+        ((GuiGraphics) (Object) this).flush();
 
         if (drawOriginal) {
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(0.25f, -0.25f, 1f);
             matrices.scale(0.5f, 0.5f, 1f);
 
-            if (model.isSideLit()) {
-                DiffuseLighting.enableGuiDepthLighting();
+            if (model.usesBlockLight()) {
+                Lighting.setupFor3DItems();
             } else {
-                DiffuseLighting.disableGuiDepthLighting();
+                Lighting.setupForFlatItems();
             }
 
-            itemRenderer.renderItem(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
-            ((DrawContext) (Object) this).draw();
-            matrices.pop();
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            ((GuiGraphics) (Object) this).flush();
+            matrices.popPose();
         }
 
-        if (model.isSideLit()) {
-            DiffuseLighting.enableGuiDepthLighting();
+        if (model.usesBlockLight()) {
+            Lighting.setupFor3DItems();
         } else {
-            DiffuseLighting.disableGuiDepthLighting();
+            Lighting.setupForFlatItems();
         }
     }
 
     @Unique
     private static boolean testRender(Config.RenderItemInsideItemSetup itemSetup) {
         return itemSetup.enabled && (itemSetup.renderAlways ||
-                (CLIENT.currentScreen != null && Screen.hasShiftDown()) ||
+                (CLIENT.screen != null && Screen.hasShiftDown()) ||
                 (itemSetup instanceof Config.RenderItemInsideItemSetupEsPattern itemSetupEsPattern &&
-                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.currentScreen, "electric_storage:interfaces", "\u0003")));
+                        itemSetupEsPattern.forceRenderInsideInterface && ModUtils.testCustomScreen(CLIENT.screen, "electric_storage:interfaces", "\u0003")));
     }
 
     @Unique
-    private static ItemStack itemStackFromCrystalMemory(NbtCompound nbt) {
+    private static ItemStack itemStackFromCrystalMemory(CompoundTag nbt) {
         Item item;
         int modelId;
         item_definition:
         {
-            if (nbt.get("StoredItem_Display") instanceof NbtCompound nbtStoredItem &&
-                    nbtStoredItem.contains("id", NbtElement.STRING_TYPE) &&
-                    nbtStoredItem.contains("CustomModelData", NbtElement.NUMBER_TYPE)) {
-                item = Registries.ITEM.get(Identifier.tryParse(nbtStoredItem.getString("id")));
+            if (nbt.get("StoredItem_Display") instanceof CompoundTag nbtStoredItem &&
+                    nbtStoredItem.contains("id", Tag.TAG_STRING) &&
+                    nbtStoredItem.contains("CustomModelData", Tag.TAG_ANY_NUMERIC)) {
+                item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(nbtStoredItem.getString("id")));
                 if (item != Items.AIR) {
                     modelId = nbtStoredItem.getInt("CustomModelData");
                     break item_definition;
                 }
             }
 
-            if (nbt.contains("StoredItem", NbtElement.STRING_TYPE)) {
+            if (nbt.contains("StoredItem", Tag.TAG_STRING)) {
                 String identifierStr = nbt.getString("StoredItem");
 
-                item = Registries.ITEM.get(Identifier.tryParse(identifierStr));
+                item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(identifierStr));
                 if (item != Items.AIR) {
                     modelId = 0;
                     break item_definition;
@@ -1465,20 +1502,20 @@ public class DrawContextMixin {
 
         ItemStack stack = new ItemStack(item);
         if (modelId != 0) {
-            NbtCompound nbtCustomData = new NbtCompound();
+            CompoundTag nbtCustomData = new CompoundTag();
             nbtCustomData.putInt("CustomModelData", modelId);
-            stack.setNbt(nbtCustomData);
+            stack.setTag(nbtCustomData);
         }
         return stack;
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyVariable(
-            method = "drawItemInSlot(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("HEAD"),
             argsOnly = true,
             ordinal = 0
     )
-    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y) {
+    private String suppressVanillaStackCountText(String stackCountText, net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack) != null || despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
                 return "";
@@ -1488,10 +1525,10 @@ public class DrawContextMixin {
     }
 
     @org.spongepowered.asm.mixin.injection.Inject(
-            method = "drawItemInSlot(Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/item/ItemStack;IILjava/lang/String;)V",
+            method = "renderItemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V",
             at = @org.spongepowered.asm.mixin.injection.At("TAIL")
     )
-    private void drawStoredCountOverlay(net.minecraft.client.font.TextRenderer textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+    private void drawStoredCountOverlay(net.minecraft.client.gui.Font textRenderer, ItemStack stack, int x, int y, String stackCountText, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         if (CONFIG != null && CONFIG.terminalStackCount != null && CONFIG.terminalStackCount.enabled && !stack.isEmpty()) {
             String count = despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.getStoredCountFormatted(stack);
             if (count != null) {
@@ -1500,13 +1537,13 @@ public class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = isPlus ? 1.0f : 0.58f;
                 }
-                this.matrices.push();
-                this.matrices.translate(x, y, 200.0f);
-                this.matrices.scale(scale, scale, 1.0f);
-                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.getWidth(count)) : (int) ((16.0f / scale) - textRenderer.getWidth(count) - 0.5f);
-                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.fontHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.fontHeight + 0.5f);
-                ((DrawContext) (Object) this).drawText(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
-                this.matrices.pop();
+                this.pose.pushPose();
+                this.pose.translate(x, y, 200.0f);
+                this.pose.scale(scale, scale, 1.0f);
+                int textX = isPlus ? (int) ((17.0f / scale) - textRenderer.width(count)) : (int) ((16.0f / scale) - textRenderer.width(count) - 0.5f);
+                int textY = isPlus ? (int) ((17.0f / scale) - textRenderer.lineHeight + 1.0f) : (int) ((16.0f / scale) - textRenderer.lineHeight + 0.5f);
+                ((GuiGraphics) (Object) this).drawString(textRenderer, count, textX, textY, 0xFFFFFFFF, true);
+                this.pose.popPose();
             }
 
             if (despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils.hasAutocraft(stack)) {
@@ -1514,13 +1551,13 @@ public class DrawContextMixin {
                 if (scale <= 0.05f) {
                     scale = 1.0f;
                 }
-                this.matrices.push();
-                this.matrices.translate(x, y, 200.0f);
-                this.matrices.scale(scale, scale, 1.0f);
-                int textX = (int) ((17.0f / scale) - textRenderer.getWidth("+"));
+                this.pose.pushPose();
+                this.pose.translate(x, y, 200.0f);
+                this.pose.scale(scale, scale, 1.0f);
+                int textX = (int) ((17.0f / scale) - textRenderer.width("+"));
                 int textY = 0;
-                ((DrawContext) (Object) this).drawText(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
-                this.matrices.pop();
+                ((GuiGraphics) (Object) this).drawString(textRenderer, "+", textX, textY, 0xFFFFFFFF, true);
+                this.pose.popPose();
             }
         }
     }
