@@ -246,6 +246,15 @@ public class ModUtils {
     public static final int CLICK_QUICK_MOVE = 1;
     public static final int CLICK_THROW = 2;
 
+    public static boolean hasEntityId(net.minecraft.world.entity.Entity entity) {
+        if (entity == null) return false;
+        //? if >=26.2 {
+        /*return entity instanceof despairscent.skyblockm.tweaks.mixininner.IEntityIdAccess access && access.skyblockm$hasEntityId();
+        *///?} else {
+        return true;
+        //?}
+    }
+
     public static void sendPlayerMessage(net.minecraft.client.player.LocalPlayer player, Component message, boolean overlay) {
         if (player == null || message == null) return;
         //? if >=26.1 {

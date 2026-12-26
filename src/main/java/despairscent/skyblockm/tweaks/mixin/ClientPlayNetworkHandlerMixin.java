@@ -142,6 +142,7 @@ public class ClientPlayNetworkHandlerMixin {
     *///?}
     private void onClearWorld(CallbackInfo ci) {
         despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager.clear();
+        despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTracker.clear();
     }
 
     @Inject(method = "sendCommand", at = @At("HEAD"), cancellable = true)

@@ -1,6 +1,7 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTracker;
 import despairscent.skyblockm.tweaks.features.itemdisplay.HitboxUtils;
 import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
@@ -46,8 +47,11 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void onTick(CallbackInfo ci) {
-        if (CONFIG == null) return;
         if ((Object) this instanceof Display.ItemDisplay display) {
+            if (!ModUtils.hasEntityId(display)) return;
+            CustomBlockWorldTracker.onEntityUpdated(display);
+
+            if (CONFIG == null) return;
             if (CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled) {
                 ItemDisplayBakingManager.updateEntity(display);
             }
@@ -76,6 +80,8 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
             return;
         }
         if ((Object) this instanceof Display.ItemDisplay display) {
+            if (!ModUtils.hasEntityId(display)) return;
+            CustomBlockWorldTracker.onEntityUpdated(display);
             if (this.skyblockm$isBaked || this.skyblockm$isPendingBake) {
                 ItemDisplayBakingManager.onEntityDataChanged(display);
             } else {

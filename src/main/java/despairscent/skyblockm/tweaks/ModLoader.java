@@ -1,5 +1,8 @@
 package despairscent.skyblockm.tweaks;
 
+import despairscent.skyblockm.tweaks.features.blocktracker.BlockTrackerCommands;
+import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTracker;
+import despairscent.skyblockm.tweaks.features.blocktracker.ResourcePackBlockIndex;
 import despairscent.skyblockm.tweaks.features.itemdisplay.BarrierModelPlugin;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.GameMenuCalculatorButton;import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearReactorDetectorModule;import despairscent.skyblockm.tweaks.features.resourcepack.SkyBlockPackManager;
@@ -82,6 +85,7 @@ public class ModLoader implements ClientModInitializer {
                     return 1;
                 }));
             //?}
+            BlockTrackerCommands.register(dispatcher);
         });
 
         net.fabricmc.fabric.api.resource.ResourceManagerHelper.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES).registerReloadListener(
@@ -105,6 +109,7 @@ public class ModLoader implements ClientModInitializer {
 
                 @Override
                 public void onResourceManagerReload(net.minecraft.server.packs.resources.ResourceManager manager) {
+                    CustomBlockWorldTracker.onResourceReload(manager);
                     ItemDisplayBakingManager.onResourceReload();
                     System.gc();
                 }
@@ -122,6 +127,15 @@ public class ModLoader implements ClientModInitializer {
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.checkAsync();
         });
 
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> {
+            net.minecraft.world.level.ChunkPos cp = chunk.getPos();
+            //? if >=26.1 {
+            /*CustomBlockWorldTracker.onChunkUnloaded(cp.x(), cp.z());
+            *///?} else {
+            CustomBlockWorldTracker.onChunkUnloaded(cp.x, cp.z);
+            //?}
+        });
+
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerJoin(client);
         });
@@ -132,11 +146,15 @@ public class ModLoader implements ClientModInitializer {
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.onWorldOrServerDisconnect();
             despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.deselect();
             despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.resetState();
+            CustomBlockWorldTracker.clear();
         });
 
         // If reloaded live via Hotwire after game startup, CLIENT_STARTED has already fired
         if (currentClient != null && currentClient.getWindow() != null) {
             despairscent.skyblockm.tweaks.features.updater.UpdateChecker.startPeriodicCheck();
+            if (!ResourcePackBlockIndex.isLoaded() && currentClient.getResourceManager() != null) {
+                CustomBlockWorldTracker.onResourceReload(currentClient.getResourceManager());
+            }
         }
     }
 

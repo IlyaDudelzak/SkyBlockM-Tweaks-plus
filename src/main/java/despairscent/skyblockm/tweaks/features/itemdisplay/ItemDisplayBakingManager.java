@@ -1,5 +1,6 @@
 package despairscent.skyblockm.tweaks.features.itemdisplay;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig;
 import despairscent.skyblockm.tweaks.mixininner.IClientWorldBakingAccess;
 import org.joml.Matrix4f;
@@ -1128,6 +1129,7 @@ public class ItemDisplayBakingManager {
     }
 
     public static AABB getCachedBox(Display.ItemDisplay display) {
+        if (!ModUtils.hasEntityId(display)) return null;
         int id = display.getId();
         BoxCacheEntry entry = BOX_CACHE.computeIfAbsent(id, k -> new BoxCacheEntry());
 
@@ -1164,7 +1166,7 @@ public class ItemDisplayBakingManager {
     }
 
     public static void invalidateCache(Display.ItemDisplay display) {
-        if (display != null) {
+        if (ModUtils.hasEntityId(display)) {
             int id = display.getId();
             BOX_CACHE.remove(id);
             ENTITY_STATES.remove(id);
@@ -1172,6 +1174,9 @@ public class ItemDisplayBakingManager {
     }
 
     public static void updateEntity(Display.ItemDisplay display) {
+        if (!ModUtils.hasEntityId(display)) {
+            return;
+        }
         if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
             return;
         }
@@ -1487,6 +1492,7 @@ public class ItemDisplayBakingManager {
     }
 
     public static void removeEntity(Display.ItemDisplay display) {
+        if (!ModUtils.hasEntityId(display)) return;
         int id = display.getId();
         WORKER.cancel(id);
         ENTITY_STATES.remove(id);
@@ -1513,7 +1519,7 @@ public class ItemDisplayBakingManager {
     }
 
     public static void onEntityDataChanged(Display.ItemDisplay display) {
-        if (display == null) return;
+        if (!ModUtils.hasEntityId(display)) return;
         int id = display.getId();
         WORKER.cancel(id);
         ENTITY_STATES.remove(id);
@@ -1528,7 +1534,7 @@ public class ItemDisplayBakingManager {
     }
 
     public static void onEntityTransformChanged(Display.ItemDisplay display) {
-        if (display == null) return;
+        if (!ModUtils.hasEntityId(display)) return;
         int id = display.getId();
         EntityState state = ENTITY_STATES.get(id);
         if (state != null) {
