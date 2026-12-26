@@ -28,6 +28,7 @@ public class PhantomKnowledgeBookModule {
     public enum PhantomSlot {
         KNOWLEDGE_BOOK("help", false),
         QUESTS("quests", false),
+        HOME("home", false),
         PORTABLE_WORKBENCH("workbench", true),
         PORTABLE_ENDER_CHEST("enderchest", true);
 
@@ -42,6 +43,7 @@ public class PhantomKnowledgeBookModule {
 
     public static final int SLOT_STRIDE = 20;
     private static final int QUESTS_CMD = 40001;
+    private static final int HOME_CMD = 2000803;
     private static final int WORKBENCH_CMD = 8100;
     private static final int ENDER_CHEST_CMD = 8101;
     private static final long USE_COOLDOWN_MS = 400L;
@@ -61,13 +63,14 @@ public class PhantomKnowledgeBookModule {
         return switch (slot) {
             case KNOWLEDGE_BOOK -> CONFIG.phantomSlots.knowledgeBook;
             case QUESTS -> CONFIG.phantomSlots.quests;
+            case HOME -> CONFIG.phantomSlots.home;
             case PORTABLE_WORKBENCH -> CONFIG.phantomSlots.portableWorkbench;
             case PORTABLE_ENDER_CHEST -> CONFIG.phantomSlots.portableEnderChest;
         };
     }
 
     public static List<PhantomSlot> getEnabledSlots() {
-        List<PhantomSlot> result = new ArrayList<>(4);
+        List<PhantomSlot> result = new ArrayList<>(5);
         if (!isMasterEnabled()) {
             return result;
         }
@@ -136,6 +139,11 @@ public class PhantomKnowledgeBookModule {
                     Items.PAPER,
                     QUESTS_CMD,
                     ModUtils.i18n("phantomSlot.quests.name").withStyle(s -> s.withColor(ChatFormatting.YELLOW).withItalic(false))
+            );
+            case HOME -> createCustomItem(
+                    Items.PAPER,
+                    HOME_CMD,
+                    ModUtils.i18n("phantomSlot.home.name").withStyle(s -> s.withColor(ChatFormatting.GREEN).withItalic(false))
             );
             case PORTABLE_WORKBENCH -> createCustomItem(
                     Items.IRON_HORSE_ARMOR,

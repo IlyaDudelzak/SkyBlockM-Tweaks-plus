@@ -298,6 +298,7 @@ public class Config {
         public boolean enabled = true;
         public boolean knowledgeBook = true;
         public boolean quests = true;
+        public boolean home = true;
         public boolean portableWorkbench = false;
         public boolean portableEnderChest = false;
     }

@@ -35,6 +35,7 @@ public class KeyBindingsManager {
     public static KeyMapping loadCell3Key;
     public static KeyMapping phantomBookKey;
     public static KeyMapping phantomQuestsKey;
+    public static KeyMapping phantomHomeKey;
     public static KeyMapping phantomWorkbenchKey;
     public static KeyMapping phantomEnderChestKey;
 
@@ -87,21 +88,28 @@ public class KeyBindingsManager {
         phantomQuestsKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.phantom_quests",
                 ModUtils.keyboardInputType(),
-                InputConstants.KEY_LBRACKET,
+                InputConstants.UNKNOWN.getValue(),
+                CATEGORY
+        ));
+
+        phantomHomeKey = registerKey(new KeyMapping(
+                "key.skyblockm-tweaks.phantom_home",
+                ModUtils.keyboardInputType(),
+                InputConstants.UNKNOWN.getValue(),
                 CATEGORY
         ));
 
         phantomWorkbenchKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.phantom_workbench",
                 ModUtils.keyboardInputType(),
-                InputConstants.KEY_MINUS,
+                InputConstants.UNKNOWN.getValue(),
                 CATEGORY
         ));
 
         phantomEnderChestKey = registerKey(new KeyMapping(
                 "key.skyblockm-tweaks.phantom_ender_chest",
                 ModUtils.keyboardInputType(),
-                InputConstants.KEY_EQUALS,
+                InputConstants.UNKNOWN.getValue(),
                 CATEGORY
         ));
 
@@ -186,6 +194,10 @@ public class KeyBindingsManager {
 
             while (phantomQuestsKey.consumeClick()) {
                 PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.QUESTS);
+            }
+
+            while (phantomHomeKey.consumeClick()) {
+                PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.HOME);
             }
 
             while (phantomWorkbenchKey.consumeClick()) {
