@@ -297,6 +297,7 @@ public class Config {
     public static class PhantomSlotsConfig {
         public boolean enabled = true;
         public boolean knowledgeBook = true;
+        public boolean quests = true;
         public boolean portableWorkbench = false;
         public boolean portableEnderChest = false;
     }

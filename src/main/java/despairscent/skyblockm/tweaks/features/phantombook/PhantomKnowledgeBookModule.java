@@ -27,6 +27,7 @@ public class PhantomKnowledgeBookModule {
 
     public enum PhantomSlot {
         KNOWLEDGE_BOOK("help", false),
+        QUESTS("quests", false),
         PORTABLE_WORKBENCH("workbench", true),
         PORTABLE_ENDER_CHEST("enderchest", true);
 
@@ -39,7 +40,8 @@ public class PhantomKnowledgeBookModule {
         }
     }
 
-    public static final int SLOT_STRIDE = 24;
+    public static final int SLOT_STRIDE = 20;
+    private static final int QUESTS_CMD = 40001;
     private static final int WORKBENCH_CMD = 8100;
     private static final int ENDER_CHEST_CMD = 8101;
     private static final long USE_COOLDOWN_MS = 400L;
@@ -58,13 +60,14 @@ public class PhantomKnowledgeBookModule {
         }
         return switch (slot) {
             case KNOWLEDGE_BOOK -> CONFIG.phantomSlots.knowledgeBook;
+            case QUESTS -> CONFIG.phantomSlots.quests;
             case PORTABLE_WORKBENCH -> CONFIG.phantomSlots.portableWorkbench;
             case PORTABLE_ENDER_CHEST -> CONFIG.phantomSlots.portableEnderChest;
         };
     }
 
     public static List<PhantomSlot> getEnabledSlots() {
-        List<PhantomSlot> result = new ArrayList<>(3);
+        List<PhantomSlot> result = new ArrayList<>(4);
         if (!isMasterEnabled()) {
             return result;
         }
@@ -129,6 +132,11 @@ public class PhantomKnowledgeBookModule {
         }
         ItemStack created = switch (slot) {
             case KNOWLEDGE_BOOK -> new ItemStack(Items.KNOWLEDGE_BOOK);
+            case QUESTS -> createCustomItem(
+                    Items.PAPER,
+                    QUESTS_CMD,
+                    ModUtils.i18n("phantomSlot.quests.name").withStyle(s -> s.withColor(ChatFormatting.YELLOW).withItalic(false))
+            );
             case PORTABLE_WORKBENCH -> createCustomItem(
                     Items.IRON_HORSE_ARMOR,
                     WORKBENCH_CMD,
@@ -175,20 +183,20 @@ public class PhantomKnowledgeBookModule {
         return centerX + 91 + (offhandOnRight ? 29 : 0);
     }
 
-    public static int getSlotBoxX(int centerX, Player player, int index) {
-        return getBaseX(centerX, player) + 7 + index * SLOT_STRIDE;
+    public static int getBarX(int centerX, Player player) {
+        return getBaseX(centerX, player) + 7;
     }
 
     public static int getSelectionX(int centerX, Player player, int index) {
-        return getSlotBoxX(centerX, player, index) - 1;
+        return getBarX(centerX, player) - 1 + index * SLOT_STRIDE;
     }
 
     public static int getItemX(int centerX, Player player, int index) {
-        return getSlotBoxX(centerX, player, index) + 3;
+        return getBarX(centerX, player) + 3 + index * SLOT_STRIDE;
     }
 
     public static int getAttackIndicatorShift(int enabledCount) {
-        return enabledCount <= 0 ? 0 : 29 + (enabledCount - 1) * SLOT_STRIDE;
+        return enabledCount <= 0 ? 0 : 7 + enabledCount * SLOT_STRIDE + 2;
     }
 
     public static int handleScrollAndReturnRealSlot(double scrollAmount, int realSelectedSlot) {

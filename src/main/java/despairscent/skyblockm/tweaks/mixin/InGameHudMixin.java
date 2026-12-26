@@ -73,9 +73,9 @@ public class InGameHudMixin {
     @Shadow
     @Final
     //? if >=1.21.11 {
-    private static Identifier HOTBAR_OFFHAND_RIGHT_SPRITE;
+    private static Identifier HOTBAR_SPRITE;
     //?} else {
-    /*private static ResourceLocation HOTBAR_OFFHAND_RIGHT_SPRITE;
+    /*private static ResourceLocation HOTBAR_SPRITE;
     *///?}
     //?} else {
     /*@Shadow
@@ -126,14 +126,19 @@ public class InGameHudMixin {
         Player player = this.getCameraPlayer();
         if (PhantomKnowledgeBookModule.isAvailable(this.minecraft) && player != null) {
             List<PhantomSlot> enabled = PhantomKnowledgeBookModule.getEnabledSlots();
-            PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
-            int centerX = context.guiWidth() / 2;
-            int slotY = context.guiHeight() - 23;
-            for (int i = 0; i < enabled.size(); i++) {
-                int boxX = PhantomKnowledgeBookModule.getSlotBoxX(centerX, player, i);
-                context.blitSprite(pipeline, HOTBAR_OFFHAND_RIGHT_SPRITE, 29, 24, 7, 0, boxX, slotY, 22, 24);
-                if (enabled.get(i) == active) {
-                    x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, i);
+            int count = enabled.size();
+            if (count > 0) {
+                int centerX = context.guiWidth() / 2;
+                int barX = PhantomKnowledgeBookModule.getBarX(centerX, player);
+                int barY = context.guiHeight() - 22;
+                context.blitSprite(pipeline, HOTBAR_SPRITE, 182, 22, 0, 0, barX, barY, count * 20, 22);
+                context.blitSprite(pipeline, HOTBAR_SPRITE, 182, 22, 180, 0, barX + count * 20, barY, 2, 22);
+                PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
+                if (active != null) {
+                    int activeIdx = enabled.indexOf(active);
+                    if (activeIdx >= 0) {
+                        x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, activeIdx);
+                    }
                 }
             }
         }
@@ -198,14 +203,19 @@ public class InGameHudMixin {
         Player player = this.getCameraPlayer();
         if (PhantomKnowledgeBookModule.isAvailable(this.minecraft) && player != null) {
             List<PhantomSlot> enabled = PhantomKnowledgeBookModule.getEnabledSlots();
-            PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
-            int centerX = context.guiWidth() / 2;
-            int slotY = context.guiHeight() - 23;
-            for (int i = 0; i < enabled.size(); i++) {
-                int boxX = PhantomKnowledgeBookModule.getSlotBoxX(centerX, player, i);
-                context.blitSprite(pipeline, HOTBAR_OFFHAND_RIGHT_SPRITE, 29, 24, 7, 0, boxX, slotY, 22, 24);
-                if (enabled.get(i) == active) {
-                    x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, i);
+            int count = enabled.size();
+            if (count > 0) {
+                int centerX = context.guiWidth() / 2;
+                int barX = PhantomKnowledgeBookModule.getBarX(centerX, player);
+                int barY = context.guiHeight() - 22;
+                context.blitSprite(pipeline, HOTBAR_SPRITE, 182, 22, 0, 0, barX, barY, count * 20, 22);
+                context.blitSprite(pipeline, HOTBAR_SPRITE, 182, 22, 180, 0, barX + count * 20, barY, 2, 22);
+                PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
+                if (active != null) {
+                    int activeIdx = enabled.indexOf(active);
+                    if (activeIdx >= 0) {
+                        x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, activeIdx);
+                    }
                 }
             }
         }
@@ -262,14 +272,19 @@ public class InGameHudMixin {
         Player player = this.getCameraPlayer();
         if (PhantomKnowledgeBookModule.isAvailable(this.minecraft) && player != null) {
             List<PhantomSlot> enabled = PhantomKnowledgeBookModule.getEnabledSlots();
-            PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
-            int centerX = context.guiWidth() / 2;
-            int slotY = context.guiHeight() - 23;
-            for (int i = 0; i < enabled.size(); i++) {
-                int boxX = PhantomKnowledgeBookModule.getSlotBoxX(centerX, player, i);
-                context.blitSprite(renderLayers, HOTBAR_OFFHAND_RIGHT_SPRITE, 29, 24, 7, 0, boxX, slotY, 22, 24);
-                if (enabled.get(i) == active) {
-                    x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, i);
+            int count = enabled.size();
+            if (count > 0) {
+                int centerX = context.guiWidth() / 2;
+                int barX = PhantomKnowledgeBookModule.getBarX(centerX, player);
+                int barY = context.guiHeight() - 22;
+                context.blitSprite(renderLayers, HOTBAR_SPRITE, 182, 22, 0, 0, barX, barY, count * 20, 22);
+                context.blitSprite(renderLayers, HOTBAR_SPRITE, 182, 22, 180, 0, barX + count * 20, barY, 2, 22);
+                PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
+                if (active != null) {
+                    int activeIdx = enabled.indexOf(active);
+                    if (activeIdx >= 0) {
+                        x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, activeIdx);
+                    }
                 }
             }
         }
@@ -318,14 +333,19 @@ public class InGameHudMixin {
         Player player = this.getCameraPlayer();
         if (PhantomKnowledgeBookModule.isAvailable(this.minecraft) && player != null) {
             List<PhantomSlot> enabled = PhantomKnowledgeBookModule.getEnabledSlots();
-            PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
-            int centerX = context.guiWidth() / 2;
-            int slotY = context.guiHeight() - 23;
-            for (int i = 0; i < enabled.size(); i++) {
-                int boxX = PhantomKnowledgeBookModule.getSlotBoxX(centerX, player, i);
-                context.blitSprite(HOTBAR_OFFHAND_RIGHT_SPRITE, 29, 24, 7, 0, boxX, slotY, 22, 24);
-                if (enabled.get(i) == active) {
-                    x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, i);
+            int count = enabled.size();
+            if (count > 0) {
+                int centerX = context.guiWidth() / 2;
+                int barX = PhantomKnowledgeBookModule.getBarX(centerX, player);
+                int barY = context.guiHeight() - 22;
+                context.blitSprite(HOTBAR_SPRITE, 182, 22, 0, 0, barX, barY, count * 20, 22);
+                context.blitSprite(HOTBAR_SPRITE, 182, 22, 180, 0, barX + count * 20, barY, 2, 22);
+                PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
+                if (active != null) {
+                    int activeIdx = enabled.indexOf(active);
+                    if (activeIdx >= 0) {
+                        x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, activeIdx);
+                    }
                 }
             }
         }
@@ -374,14 +394,19 @@ public class InGameHudMixin {
         Player player = this.getCameraPlayer();
         if (PhantomKnowledgeBookModule.isAvailable(this.minecraft) && player != null) {
             List<PhantomSlot> enabled = PhantomKnowledgeBookModule.getEnabledSlots();
-            PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
-            int centerX = this.screenWidth / 2;
-            int slotY = this.screenHeight - 23;
-            for (int i = 0; i < enabled.size(); i++) {
-                int boxX = PhantomKnowledgeBookModule.getSlotBoxX(centerX, player, i);
-                context.blitSprite(HOTBAR_OFFHAND_RIGHT_SPRITE, 29, 24, 7, 0, boxX, slotY, 22, 24);
-                if (enabled.get(i) == active) {
-                    x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, i);
+            int count = enabled.size();
+            if (count > 0) {
+                int centerX = this.screenWidth / 2;
+                int barX = PhantomKnowledgeBookModule.getBarX(centerX, player);
+                int barY = this.screenHeight - 22;
+                context.blitSprite(HOTBAR_SPRITE, 182, 22, 0, 0, barX, barY, count * 20, 22);
+                context.blitSprite(HOTBAR_SPRITE, 182, 22, 180, 0, barX + count * 20, barY, 2, 22);
+                PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
+                if (active != null) {
+                    int activeIdx = enabled.indexOf(active);
+                    if (activeIdx >= 0) {
+                        x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, activeIdx);
+                    }
                 }
             }
         }
@@ -430,14 +455,19 @@ public class InGameHudMixin {
         Player player = this.getCameraPlayer();
         if (PhantomKnowledgeBookModule.isAvailable(this.minecraft) && player != null) {
             List<PhantomSlot> enabled = PhantomKnowledgeBookModule.getEnabledSlots();
-            PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
-            int centerX = this.screenWidth / 2;
-            int slotY = this.screenHeight - 23;
-            for (int i = 0; i < enabled.size(); i++) {
-                int boxX = PhantomKnowledgeBookModule.getSlotBoxX(centerX, player, i);
-                context.blit(WIDGETS_LOCATION, boxX, slotY, 60, 22, 22, 24);
-                if (enabled.get(i) == active) {
-                    x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, i);
+            int count = enabled.size();
+            if (count > 0) {
+                int centerX = this.screenWidth / 2;
+                int barX = PhantomKnowledgeBookModule.getBarX(centerX, player);
+                int barY = this.screenHeight - 22;
+                context.blit(WIDGETS_LOCATION, barX, barY, 0, 0, count * 20, 22);
+                context.blit(WIDGETS_LOCATION, barX + count * 20, barY, 180, 0, 2, 22);
+                PhantomSlot active = PhantomKnowledgeBookModule.getSelectedSlot(this.minecraft);
+                if (active != null) {
+                    int activeIdx = enabled.indexOf(active);
+                    if (activeIdx >= 0) {
+                        x = PhantomKnowledgeBookModule.getSelectionX(centerX, player, activeIdx);
+                    }
                 }
             }
         }

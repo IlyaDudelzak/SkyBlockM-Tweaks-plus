@@ -301,6 +301,11 @@ public class ClothConfigImplementation {
                         .setDefaultValue(Config.DEFAULT.phantomSlots.knowledgeBook)
                         .setSaveConsumer(value -> CONFIG.phantomSlots.knowledgeBook = value)
                         .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.phantomSlots.quests"), CONFIG.phantomSlots.quests)
+                        .setTooltip(i18n("config.phantomSlots.quests.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.phantomSlots.quests)
+                        .setSaveConsumer(value -> CONFIG.phantomSlots.quests = value)
+                        .build(),
                 builder.entryBuilder().startBooleanToggle(i18n("config.phantomSlots.portableWorkbench"), CONFIG.phantomSlots.portableWorkbench)
                         .setTooltip(i18n("config.phantomSlots.portableWorkbench.tooltip"))
                         .setDefaultValue(Config.DEFAULT.phantomSlots.portableWorkbench)
