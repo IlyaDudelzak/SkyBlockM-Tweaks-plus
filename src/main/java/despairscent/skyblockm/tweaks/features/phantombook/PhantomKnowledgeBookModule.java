@@ -1,6 +1,7 @@
 package despairscent.skyblockm.tweaks.features.phantombook;
 
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.keybinds.KeyBindingsManager;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -28,7 +29,7 @@ public class PhantomKnowledgeBookModule {
     public enum PhantomSlot {
         KNOWLEDGE_BOOK("help", false),
         QUESTS("quests", false),
-        HOME("home", false),
+        HOME("i tp", false),
         PORTABLE_WORKBENCH("workbench", true),
         PORTABLE_ENDER_CHEST("enderchest", true);
 
@@ -262,6 +263,10 @@ public class PhantomKnowledgeBookModule {
             return;
         }
         lastUseTimeMs = now;
+        if (slot == PhantomSlot.HOME) {
+            KeyBindingsManager.handleHomeAction(client);
+            return;
+        }
         try {
             client.getConnection().sendCommand(slot.command);
         } catch (Exception e) {
