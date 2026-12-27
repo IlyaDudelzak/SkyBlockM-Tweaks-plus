@@ -31,7 +31,12 @@ public class BarrierBlockMixin {
     private void handleShape(BlockState state, BlockGetter world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir, boolean isCollision) {
         if (!state.is(Blocks.BARRIER)) return;
         if (!CustomBlockHitboxManager.isCustomHitboxEnabled()) return;
-        if (isCollision && !CustomBlockHitboxManager.isCustomCollisionEnabled()) return;
+        if (isCollision && !CustomBlockHitboxManager.isCustomCollisionEnabled()) {
+            // Vanilla BlockBehaviour.getCollisionShape delegates to state.getShape(world, pos),
+            // so we must explicitly return a full 1x1x1 cube here to keep solid barrier collision.
+            cir.setReturnValue(Shapes.block());
+            return;
+        }
         if (!(world instanceof ClientLevel clientLevel)) return;
 
         if (CustomBlockHitboxManager.isEntityAabbMode()) {

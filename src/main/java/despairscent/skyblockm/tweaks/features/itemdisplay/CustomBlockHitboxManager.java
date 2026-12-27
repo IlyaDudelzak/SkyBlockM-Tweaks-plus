@@ -173,14 +173,17 @@ public final class CustomBlockHitboxManager {
         BlockPos key = pos.immutable();
         VoxelShape cached = SHAPE_CACHE.get(key);
         if (cached != null) {
-            return cached == NO_SHAPE_SENTINEL ? null : cached;
+            return cached;
         }
 
-        VoxelShape computed = computeBlockVoxelShape(level, key);
-        if (SHAPE_CACHE.size() >= MAX_SHAPE_CACHE_SIZE) {
-            SHAPE_CACHE.clear();
+        boolean[] cacheable = new boolean[]{true};
+        VoxelShape computed = computeBlockVoxelShape(level, key, cacheable);
+        if (computed != null && !computed.isEmpty() && cacheable[0]) {
+            if (SHAPE_CACHE.size() >= MAX_SHAPE_CACHE_SIZE) {
+                SHAPE_CACHE.clear();
+            }
+            SHAPE_CACHE.put(key, computed);
         }
-        SHAPE_CACHE.put(key, computed != null ? computed : NO_SHAPE_SENTINEL);
         return computed;
     }
 
@@ -358,7 +361,7 @@ public final class CustomBlockHitboxManager {
 
     // ==================== Internal Geometry Computation ====================
 
-    private static VoxelShape computeBlockVoxelShape(ClientLevel level, BlockPos pos) {
+    private static VoxelShape computeBlockVoxelShape(ClientLevel level, BlockPos pos, boolean[] cacheable) {
         List<AABB> clampedLocalBoxes = new ArrayList<>();
         Set<Integer> seenEntityIds = new HashSet<>();
 
@@ -373,14 +376,21 @@ public final class CustomBlockHitboxManager {
             Entity ent = level.getEntity(eid);
             if (ent instanceof Display.ItemDisplay d && !d.isRemoved()) {
                 liveDisplay = d;
+                if (d.renderState() == null) {
+                    cacheable[0] = false;
+                }
             }
             collectClampedLocalBoxes(pos, getEntityWorldBoxes(liveDisplay, tracked), clampedLocalBoxes);
         }
 
-        // Fallback for untracked ItemDisplays at pos (e.g. non-block item models or vanilla displays)
+        // Fallback for untracked ItemDisplays at pos (e.g. arrived during async reload or non-block item models)
         if (seenEntityIds.isEmpty()) {
             for (Display.ItemDisplay d : findLiveDisplaysAt(level, pos)) {
+                CustomBlockWorldTracker.onEntityUpdated(d);
                 if (isOverlayDisplay(d)) continue;
+                if (d.renderState() == null) {
+                    cacheable[0] = false;
+                }
                 collectClampedLocalBoxes(pos, getEntityWorldBoxes(d, null), clampedLocalBoxes);
             }
         }
@@ -596,10 +606,12 @@ public final class CustomBlockHitboxManager {
         }
 
         List<AABB> computed = computeModelBoxes(manager, normalized);
-        if (MODEL_BOXES_CACHE.size() >= MAX_MODEL_CACHE_SIZE) {
-            MODEL_BOXES_CACHE.clear();
+        if (!computed.isEmpty() || ResourcePackBlockIndex.isLoaded()) {
+            if (MODEL_BOXES_CACHE.size() >= MAX_MODEL_CACHE_SIZE) {
+                MODEL_BOXES_CACHE.clear();
+            }
+            MODEL_BOXES_CACHE.putIfAbsent(normalized, computed);
         }
-        MODEL_BOXES_CACHE.putIfAbsent(normalized, computed);
         return computed;
     }
 

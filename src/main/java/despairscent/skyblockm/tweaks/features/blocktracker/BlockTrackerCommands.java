@@ -126,6 +126,16 @@ public final class BlockTrackerCommands {
             lines.add("  §8model: " + st.getResourcePath() + " | src=" + b.getSource()
                     + (b.getEntityId() >= 0 ? " #" + b.getEntityId() + " (" + b.getSourceItemId() + " cmd=" + b.getCustomModelData() + ")" : ""));
         }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.level != null) {
+            var shape = despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.getOutlineShape(mc.level, pos);
+            String shapeStr = shape == null ? "null (1x1x1)" : shape.toAabbs().size() + " boxes " + shape.bounds();
+            lines.add("§7Hitbox: enabled=" + despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isCustomHitboxEnabled()
+                    + " mode=" + (despairscent.skyblockm.tweaks.ModUtils.CONFIG != null && despairscent.skyblockm.tweaks.ModUtils.CONFIG.itemDisplayHitbox != null
+                    ? despairscent.skyblockm.tweaks.ModUtils.CONFIG.itemDisplayHitbox.hitboxType : "null")
+                    + " customCollision=" + despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isCustomCollisionEnabled()
+                    + " shape=" + shapeStr);
+        }
         return lines;
     }
 

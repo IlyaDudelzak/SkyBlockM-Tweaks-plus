@@ -346,15 +346,16 @@ public class Config {
             }
             if (config.itemDisplayHitbox == null) {
                 config.itemDisplayHitbox = new ItemDisplayHitboxConfig();
+                config.itemDisplayHitbox.configVersion = ItemDisplayHitboxConfig.CURRENT_CONFIG_VERSION;
             } else {
                 if (config.itemDisplayHitbox.hitboxType == null) {
                     config.itemDisplayHitbox.hitboxType = ItemDisplayHitboxConfig.HitboxType.VOXEL_SHAPE;
                 }
-                if (config.itemDisplayHitbox.configVersion < 1) {
+                if (config.itemDisplayHitbox.configVersion < ItemDisplayHitboxConfig.CURRENT_CONFIG_VERSION) {
                     config.itemDisplayHitbox.enabled = true;
                     config.itemDisplayHitbox.customCollision = false;
                     config.itemDisplayHitbox.hitboxType = ItemDisplayHitboxConfig.HitboxType.VOXEL_SHAPE;
-                    config.itemDisplayHitbox.configVersion = 1;
+                    config.itemDisplayHitbox.configVersion = ItemDisplayHitboxConfig.CURRENT_CONFIG_VERSION;
                 }
             }
             if (config.skyblockPackOptimization == null) {
@@ -420,7 +421,9 @@ public class Config {
             return config;
         } catch (Exception e) {
             LOGGER.error("Load config error", e);
-            return new Config();
+            Config fresh = new Config();
+            fresh.itemDisplayHitbox.configVersion = ItemDisplayHitboxConfig.CURRENT_CONFIG_VERSION;
+            return fresh;
         }
     }
 

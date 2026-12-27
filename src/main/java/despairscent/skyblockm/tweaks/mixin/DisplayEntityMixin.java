@@ -26,6 +26,9 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
     @Unique
     private volatile boolean skyblockm$isPendingBake = false;
 
+    @Unique
+    private Object skyblockm$lastHitboxRenderState = null;
+
     @Override
     public boolean skyblockm$isBaked() {
         return this.skyblockm$isBaked;
@@ -57,6 +60,11 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
                 ItemDisplayBakingManager.updateEntity(display);
             }
 
+            Object currentRenderState = display.renderState();
+            if (currentRenderState != this.skyblockm$lastHitboxRenderState) {
+                this.skyblockm$lastHitboxRenderState = currentRenderState;
+                despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.invalidatePos(display.blockPosition());
+            }
             if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
                 despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.syncEntityBoundingBox(display);
             }
@@ -80,6 +88,7 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
         if ((Object) this instanceof Display.ItemDisplay display) {
             if (!ModUtils.hasEntityId(display)) return;
             CustomBlockWorldTracker.onEntityUpdated(display);
+            despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.invalidatePos(display.blockPosition());
             if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
                 despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.syncEntityBoundingBox(display);
             }
