@@ -1,5 +1,6 @@
 package despairscent.skyblockm.tweaks.mixin;
 
+import despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager;
 import net.minecraft.client.Minecraft;
@@ -29,6 +30,13 @@ public class ClientPlayerInteractionManagerMixin {
             if (WrenchCooldownBypass.isWrenchStack(this.minecraft.player.getMainHandItem())) {
                 this.destroyDelay = 0;
             }
+        }
+    }
+
+    @Inject(method = "startDestroyBlock", at = @At("HEAD"))
+    private void onStartDestroyBlockHead(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
+        if (this.minecraft.player != null) {
+            CustomJetpackModule.onBeforeAttackBlock(this.minecraft.player);
         }
     }
 

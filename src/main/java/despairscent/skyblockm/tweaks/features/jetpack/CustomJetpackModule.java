@@ -1,12 +1,15 @@
 package despairscent.skyblockm.tweaks.features.jetpack;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.mixininner.IPlayerEntityJetpackAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundPlayerAbilitiesPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CLIENT;
@@ -29,6 +32,8 @@ public final class CustomJetpackModule {
     private static final double COAST_GRAVITY = 0.055;
     private static final double COAST_TERMINAL_VELOCITY = -0.42;
     private static final double COAST_HORIZONTAL_FACTOR = 0.85;
+    private static final int AIR_MINING_SAFE_FLYING_TICKS = 6;
+    private static final double AIR_MINING_MAX_FALL_VELOCITY = -0.15;
 
     private static boolean hasServerFlySpeed = false;
     private static float lastServerFlySpeed = VANILLA_FLY_SPEED;
@@ -38,6 +43,9 @@ public final class CustomJetpackModule {
     private static int jumpHoldTicks = 0;
     private static double preTickVelocityY = 0.0;
     private static double pendingTravelY = Double.NaN;
+    private static int flyingTicks = 0;
+    private static int miningSyncGraceTicks = 0;
+    private static boolean sentOnGroundToServer = false;
 
     private CustomJetpackModule() {
     }
@@ -62,7 +70,55 @@ public final class CustomJetpackModule {
             return false;
         }
         Abilities abilities = player.getAbilities();
-        return abilities.mayfly && abilities.flying;
+        if (!abilities.mayfly || !abilities.flying) {
+            return false;
+        }
+        if (player instanceof LocalPlayer) {
+            // Wait until the server has processed flying=true and cleared fallDistance,
+            // and never spoof onGround while still falling rapidly.
+            return flyingTicks >= AIR_MINING_SAFE_FLYING_TICKS
+                    && player.getDeltaMovement().y >= AIR_MINING_MAX_FALL_VELOCITY;
+        }
+        return true;
+    }
+
+    public static boolean shouldSyncOnGroundForMining(LocalPlayer player) {
+        if (!shouldFixAirMining(player) || player.onGround()) {
+            sentOnGroundToServer = false;
+            return false;
+        }
+        boolean active = isActivelyMining() || miningSyncGraceTicks > 0;
+        sentOnGroundToServer = active;
+        return active;
+    }
+
+    public static void onBeforeAttackBlock(LocalPlayer player) {
+        if (!shouldFixAirMining(player) || player.onGround()) {
+            return;
+        }
+        miningSyncGraceTicks = 2;
+        if (!sentOnGroundToServer && player.connection != null) {
+            //? if >=1.21.3 {
+            player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(true, player.horizontalCollision));
+            //?} else {
+            /*player.connection.send(new ServerboundMovePlayerPacket.StatusOnly(true));
+            *///?}
+            sentOnGroundToServer = true;
+        }
+    }
+
+    private static boolean isActivelyMining() {
+        if (CLIENT == null || CLIENT.gameMode == null) {
+            return false;
+        }
+        if (CLIENT.gameMode.isDestroying()) {
+            return true;
+        }
+        return ModUtils.getScreen(CLIENT) == null
+                && CLIENT.options != null
+                && CLIENT.options.keyAttack.isDown()
+                && CLIENT.hitResult != null
+                && CLIENT.hitResult.getType() == HitResult.Type.BLOCK;
     }
 
     public static double getConfiguredSpeed() {
@@ -136,7 +192,7 @@ public final class CustomJetpackModule {
         }
         applyFlySpeed(player, VANILLA_FLY_SPEED * (float) getConfiguredSpeed());
         if (!isCreateJetpackModeEnabled()) {
-            resetFlightState();
+            resetCreateJetpackState();
         }
     }
 
@@ -147,15 +203,35 @@ public final class CustomJetpackModule {
         resetFlightState();
     }
 
-    private static void resetFlightState() {
+    private static void resetCreateJetpackState() {
         jetpackEngaged = false;
         jumpHoldTicks = 0;
         preTickVelocityY = 0.0;
         pendingTravelY = Double.NaN;
     }
 
+    private static void resetFlightState() {
+        resetCreateJetpackState();
+        flyingTicks = 0;
+        miningSyncGraceTicks = 0;
+        sentOnGroundToServer = false;
+    }
+
     public static void onTickMovementHead(LocalPlayer player) {
         pendingTravelY = Double.NaN;
+
+        if (miningSyncGraceTicks > 0) {
+            miningSyncGraceTicks--;
+        }
+
+        if (player != null && player.getAbilities().mayfly && player.getAbilities().flying
+                && !player.isSpectator() && !player.isPassenger()) {
+            flyingTicks = Math.min(flyingTicks + 1, 1000);
+        } else {
+            flyingTicks = 0;
+            miningSyncGraceTicks = 0;
+            sentOnGroundToServer = false;
+        }
 
         if (!canUseCustomJetpack(player)) {
             restoreServerFlySpeed(player);
@@ -170,7 +246,7 @@ public final class CustomJetpackModule {
 
         if (!isCreateJetpackModeActive(player)) {
             applyFlySpeed(player, VANILLA_FLY_SPEED * (float) getConfiguredSpeed());
-            resetFlightState();
+            resetCreateJetpackState();
             return;
         }
 

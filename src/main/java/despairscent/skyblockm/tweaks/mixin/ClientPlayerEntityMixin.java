@@ -54,7 +54,7 @@ public class ClientPlayerEntityMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;onGround()Z")
     )
     private boolean redirectSendMovementOnGround(LocalPlayer instance) {
-        if (CustomJetpackModule.shouldFixAirMining(instance)) {
+        if (CustomJetpackModule.shouldSyncOnGroundForMining(instance)) {
             return true;
         }
         return instance.onGround();
