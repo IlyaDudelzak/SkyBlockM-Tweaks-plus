@@ -346,6 +346,16 @@ public class Config {
             }
             if (config.itemDisplayHitbox == null) {
                 config.itemDisplayHitbox = new ItemDisplayHitboxConfig();
+            } else {
+                if (config.itemDisplayHitbox.hitboxType == null) {
+                    config.itemDisplayHitbox.hitboxType = ItemDisplayHitboxConfig.HitboxType.VOXEL_SHAPE;
+                }
+                if (config.itemDisplayHitbox.configVersion < 1) {
+                    config.itemDisplayHitbox.enabled = true;
+                    config.itemDisplayHitbox.customCollision = false;
+                    config.itemDisplayHitbox.hitboxType = ItemDisplayHitboxConfig.HitboxType.VOXEL_SHAPE;
+                    config.itemDisplayHitbox.configVersion = 1;
+                }
             }
             if (config.skyblockPackOptimization == null) {
                 config.skyblockPackOptimization = new SkyblockPackOptimizationConfig();

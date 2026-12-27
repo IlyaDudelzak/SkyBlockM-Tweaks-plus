@@ -116,6 +116,17 @@ public final class BlockModelClassifier {
             if (rest.startsWith("models/")) {
                 rest = rest.substring("models/".length());
             }
+            if ("viabridge".equals(ns) && rest.startsWith("twin/")) {
+                String inner = rest.substring("twin/".length());
+                int slash = inner.indexOf('/');
+                if (slash > 0 && slash < inner.length() - 1) {
+                    ns = inner.substring(0, slash).toLowerCase(Locale.ROOT);
+                    rest = inner.substring(slash + 1);
+                    if (rest.startsWith("models/")) {
+                        rest = rest.substring("models/".length());
+                    }
+                }
+            }
             return ns + ":" + rest;
         }
         int modelsIdx = s.indexOf("/models/");

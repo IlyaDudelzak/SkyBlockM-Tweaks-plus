@@ -26,7 +26,8 @@ public class ClientPlayerEntityMixin {
 
     @Inject(method = "moveTowardsClosestSpace", at = @At("HEAD"), cancellable = true)
     private void onPushOutOfBlocks(double x, double z, CallbackInfo ci) {
-        if (CONFIG.itemDisplayHitbox.enabled) {
+        if (CONFIG != null && CONFIG.itemDisplayHitbox != null
+                && CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.customCollision) {
             // Vanilla pushOutOfBlocks wrongly assumes any block with a collision shape is a full 1x1x1 block
             // This causes it to aggressively push players out of partial custom hitboxes.
             ci.cancel();

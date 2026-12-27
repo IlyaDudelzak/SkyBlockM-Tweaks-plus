@@ -36,6 +36,7 @@ public class ModLoader implements ClientModInitializer {
         InventoryDesyncFixModule.init();
         GameMenuCalculatorButton.init();
         NuclearReactorDetectorModule.init();
+        despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.init();
         despairscent.skyblockm.tweaks.features.keybinds.KeyBindingsManager.init();
 
         net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin.register(new despairscent.skyblockm.tweaks.features.itemdisplay.BarrierModelPlugin());
@@ -110,6 +111,7 @@ public class ModLoader implements ClientModInitializer {
                 @Override
                 public void onResourceManagerReload(net.minecraft.server.packs.resources.ResourceManager manager) {
                     CustomBlockWorldTracker.onResourceReload(manager);
+                    despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.onResourceReload();
                     ItemDisplayBakingManager.onResourceReload();
                     System.gc();
                 }
@@ -147,6 +149,7 @@ public class ModLoader implements ClientModInitializer {
             despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.deselect();
             despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.resetState();
             CustomBlockWorldTracker.clear();
+            despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.clear();
             despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager.clear();
         });
 

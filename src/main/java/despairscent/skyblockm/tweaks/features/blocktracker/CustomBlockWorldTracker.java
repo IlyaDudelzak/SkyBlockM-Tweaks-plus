@@ -276,6 +276,10 @@ public final class CustomBlockWorldTracker {
 
         addEntryToSpatialMaps(next);
 
+        if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
+            despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.syncEntityBoundingBox(display);
+        }
+
         if (prev == null) {
             notifyAdded(immutablePos, next);
         } else if (prev.getPos().equals(immutablePos)) {

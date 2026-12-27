@@ -57,11 +57,8 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
                 ItemDisplayBakingManager.updateEntity(display);
             }
 
-            if (CONFIG.itemDisplayHitbox != null && CONFIG.itemDisplayHitbox.enabled) {
-                AABB box = ItemDisplayBakingManager.getCachedBox(display);
-                if (box != null) {
-                    display.setBoundingBox(box);
-                }
+            if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
+                despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.syncEntityBoundingBox(display);
             }
         }
     }
@@ -83,6 +80,9 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
         if ((Object) this instanceof Display.ItemDisplay display) {
             if (!ModUtils.hasEntityId(display)) return;
             CustomBlockWorldTracker.onEntityUpdated(display);
+            if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
+                despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.syncEntityBoundingBox(display);
+            }
             if (this.skyblockm$isBaked || this.skyblockm$isPendingBake) {
                 ItemDisplayBakingManager.onEntityDataChanged(display);
             } else {

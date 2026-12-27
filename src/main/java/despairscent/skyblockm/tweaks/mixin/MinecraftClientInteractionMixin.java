@@ -51,10 +51,13 @@ public class MinecraftClientInteractionMixin {
                 this.missTime = 0;
             }
         }
-        if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
+        if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
             if (this.hitResult instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof Display.ItemDisplay display) {
                 BlockPos pos = display.blockPosition();
-                this.hitResult = new BlockHitResult(entityHit.getLocation(), Direction.UP, pos, false);
+                Direction face = despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.computeHitDirection(
+                        display.getBoundingBox(), entityHit.getLocation()
+                );
+                this.hitResult = new BlockHitResult(entityHit.getLocation(), face, pos, false);
             }
         }
     }
@@ -92,10 +95,13 @@ public class MinecraftClientInteractionMixin {
             ci.cancel();
             return;
         }
-        if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
+        if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
             if (this.hitResult instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof Display.ItemDisplay display) {
                 BlockPos pos = display.blockPosition();
-                this.hitResult = new BlockHitResult(entityHit.getLocation(), Direction.UP, pos, false);
+                Direction face = despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.computeHitDirection(
+                        display.getBoundingBox(), entityHit.getLocation()
+                );
+                this.hitResult = new BlockHitResult(entityHit.getLocation(), face, pos, false);
             }
         }
     }

@@ -108,14 +108,28 @@ public class ClothConfigImplementation {
         bakingCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayHitbox"), CONFIG.itemDisplayHitbox.enabled)
                 .setTooltip(i18n("config.itemDisplayHitbox.tooltip"))
                 .setDefaultValue(Config.DEFAULT.itemDisplayHitbox.enabled)
-                .setSaveConsumer(value -> CONFIG.itemDisplayHitbox.enabled = value)
+                .setSaveConsumer(value -> {
+                    CONFIG.itemDisplayHitbox.enabled = value;
+                    despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.onConfigChanged();
+                })
                 .build());
         bakingCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
                 builder.entryBuilder().startEnumSelector(i18n("config.itemDisplayHitbox.hitboxType"), ItemDisplayHitboxConfig.HitboxType.class, CONFIG.itemDisplayHitbox.hitboxType)
                         .setTooltip(i18n("config.itemDisplayHitbox.hitboxType.tooltip"))
                         .setEnumNameProvider(v -> i18n("config.itemDisplayHitbox.hitboxType." + ((ItemDisplayHitboxConfig.HitboxType) v).name()))
                         .setDefaultValue(Config.DEFAULT.itemDisplayHitbox.hitboxType)
-                        .setSaveConsumer(value -> CONFIG.itemDisplayHitbox.hitboxType = value)
+                        .setSaveConsumer(value -> {
+                            CONFIG.itemDisplayHitbox.hitboxType = value;
+                            despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.onConfigChanged();
+                        })
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayHitbox.customCollision"), CONFIG.itemDisplayHitbox.customCollision)
+                        .setTooltip(i18n("config.itemDisplayHitbox.customCollision.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.itemDisplayHitbox.customCollision)
+                        .setSaveConsumer(value -> {
+                            CONFIG.itemDisplayHitbox.customCollision = value;
+                            despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.onConfigChanged();
+                        })
                         .build(),
                 builder.entryBuilder().startBooleanToggle(i18n("config.itemDisplayHitbox.antiRubberband"), CONFIG.itemDisplayHitbox.antiRubberband)
                         .setTooltip(i18n("config.itemDisplayHitbox.antiRubberband.tooltip"))

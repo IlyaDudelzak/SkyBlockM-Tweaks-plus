@@ -82,7 +82,11 @@ public class ClientPlayNetworkHandlerMixin {
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
     private void onPlayerPositionLookInject(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
-        if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.antiRubberband && CLIENT.player != null) {
+        if (CONFIG != null && CONFIG.itemDisplayHitbox != null
+                && CONFIG.itemDisplayHitbox.enabled
+                && CONFIG.itemDisplayHitbox.customCollision
+                && CONFIG.itemDisplayHitbox.antiRubberband
+                && CLIENT.player != null) {
             //? if >=1.21.3 {
             net.minecraft.world.phys.Vec3 targetPos = packet.change().position();
             double dx = CLIENT.player.getX() - targetPos.x;
@@ -142,6 +146,7 @@ public class ClientPlayNetworkHandlerMixin {
     *///?}
     private void onClearWorld(CallbackInfo ci) {
         despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager.clear();
+        despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.clear();
         despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTracker.clear();
         despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager.clear();
     }

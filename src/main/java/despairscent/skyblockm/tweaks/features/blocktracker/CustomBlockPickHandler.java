@@ -1,11 +1,13 @@
 package despairscent.skyblockm.tweaks.features.blocktracker;
 
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -15,6 +17,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -24,12 +27,9 @@ import java.util.Set;
 /**
  * Middle-click (pick-block) handler for SkyBlockM custom blocks.
  * <p>
- * Because the {@link ItemStack} inside a world {@link Display.ItemDisplay} frequently uses a different
- * underlying item and/or model variant than the placeable item in the player's inventory (e.g.
- * {@code dirt[14] -> vacuum_freezer/completed_on} vs {@code barrier[2670] -> vacuum_freezer/controller},
- * or {@code nether_gold_ore[8] -> pipes:bronze/fluid/000000} vs {@code barrier[11164] -> pipes:bronze/fluid/inventory},
- * or {@code barrier[2051] -> furnace_on} vs {@code barrier[2750] -> furnace_inventory}),
- * matching combines canonical resource-pack block identity, item-to-block mapping, and resolved texture matching.
+ * Combines per-entity geometry raycasting (so aiming at a servo/filter/bus/terminal on a pipe or cable
+ * picks the attachment instead of the pipe), strict canonical block identity (so different tiers of pipes
+ * or storages never cross-match), empty-storage preference, and resolved texture matching.
  */
 public final class CustomBlockPickHandler {
 
@@ -63,6 +63,7 @@ public final class CustomBlockPickHandler {
             return false;
         }
 
+        LocalPlayer player = client.player;
         List<PickTarget> targets = new ArrayList<>();
         BlockPos hitBlockPos = null;
         boolean targetIsBarrier = false;
@@ -71,20 +72,73 @@ public final class CustomBlockPickHandler {
             hitBlockPos = display.blockPosition();
             targetIsBarrier = client.level.getBlockState(hitBlockPos).is(Blocks.BARRIER);
             addEntityTarget(targets, display);
-            addPosTargets(targets, hitBlockPos, display.getId());
+            boolean hitAttachment = !targets.isEmpty()
+                    && targets.get(0).blockState != null
+                    && targets.get(0).blockState.getKind() == CustomBlockKind.ATTACHMENT;
+            if (!hitAttachment) {
+                addPosTargets(targets, hitBlockPos, display.getId());
+            }
+        } else if (hit instanceof EntityHitResult entityHit && entityHit.getEntity() instanceof ItemFrame frame) {
+            // Invisible ItemFrames on storages: resolve the storage block behind or at the frame
+            BlockPos behind = frame.getPos().relative(frame.getDirection().getOpposite());
+            BlockPos framePos = frame.getPos();
+            if (client.level.getBlockState(behind).is(Blocks.BARRIER) && !CustomBlockWorldTracker.getBlocksAt(behind).isEmpty()) {
+                hitBlockPos = behind;
+                targetIsBarrier = true;
+                addPosTargets(targets, behind, -1);
+            } else if (client.level.getBlockState(framePos).is(Blocks.BARRIER) && !CustomBlockWorldTracker.getBlocksAt(framePos).isEmpty()) {
+                hitBlockPos = framePos;
+                targetIsBarrier = true;
+                addPosTargets(targets, framePos, -1);
+            } else {
+                return false;
+            }
         } else if (hit instanceof BlockHitResult blockHit) {
             hitBlockPos = blockHit.getBlockPos();
             BlockState bs = client.level.getBlockState(hitBlockPos);
             targetIsBarrier = bs.is(Blocks.BARRIER);
-            addPosTargets(targets, hitBlockPos, -1);
 
-            // Fallback: inspect live ItemDisplays at hitBlockPos even if their model isn't in models/block/
+            // Raycast individual ItemDisplays at hitBlockPos so aiming at a servo/filter/bus picks it before the pipe
+            Vec3 eyePos = player.getEyePosition(1.0f);
+            Vec3 lookVec = player.getViewVector(1.0f);
+            List<CustomBlockHitboxManager.RaycastEntityHit> rayHits =
+                    CustomBlockHitboxManager.raycastEntitiesAt(client.level, hitBlockPos, eyePos, lookVec, 8.0);
+
+            if (!rayHits.isEmpty()) {
+                CustomBlockHitboxManager.RaycastEntityHit closest = rayHits.get(0);
+                boolean closestIsAttachment = closest.tracked != null
+                        && closest.tracked.getKind() == CustomBlockKind.ATTACHMENT;
+
+                if (closestIsAttachment) {
+                    // Player aimed specifically at a side attachment (servo, filter, bus, terminal) — do not pick host pipe
+                    for (CustomBlockHitboxManager.RaycastEntityHit rh : rayHits) {
+                        if (rh.tracked != null && rh.tracked.getKind() == CustomBlockKind.ATTACHMENT) {
+                            addRaycastHitTarget(targets, rh);
+                        }
+                    }
+                } else {
+                    for (CustomBlockHitboxManager.RaycastEntityHit rh : rayHits) {
+                        addRaycastHitTarget(targets, rh);
+                    }
+                }
+            }
+
+            if (targets.isEmpty()) {
+                addPosTargets(targets, hitBlockPos, -1);
+            }
+
+            // Fallback: inspect live ItemDisplays at hitBlockPos with inflated AABB (handles entities at exact integer Y)
             if (targets.isEmpty() && targetIsBarrier) {
+                final BlockPos targetPos = hitBlockPos;
                 List<Display.ItemDisplay> displays = client.level.getEntitiesOfClass(
-                        Display.ItemDisplay.class, new AABB(hitBlockPos), e -> !e.isRemoved()
+                        Display.ItemDisplay.class,
+                        new AABB(targetPos).inflate(0.25),
+                        e -> !e.isRemoved() && e.blockPosition().equals(targetPos)
                 );
                 for (Display.ItemDisplay d : displays) {
-                    addEntityTarget(targets, d);
+                    if (!CustomBlockHitboxManager.isOverlayDisplay(d)) {
+                        addEntityTarget(targets, d);
+                    }
                 }
             }
         } else {
@@ -92,13 +146,13 @@ public final class CustomBlockPickHandler {
         }
 
         if (targets.isEmpty()) {
-            return false;
+            // Never let vanilla pick-block pick a random custom BARRIER item from inventory in survival
+            return targetIsBarrier && !isCreativeMode(player);
         }
 
-        LocalPlayer player = client.player;
         Inventory inventory = player.getInventory();
 
-        // Try each target candidate in priority order (hit entity / primary block first, attachments second)
+        // Try each target candidate in priority order (raycast-hit entity / attachment first)
         for (PickTarget target : targets) {
             int matchedSlot = findBestMatchingInventorySlot(client, inventory, target);
             if (matchedSlot >= 0) {
@@ -112,11 +166,27 @@ public final class CustomBlockPickHandler {
         return targetIsBarrier && !isCreativeMode(player);
     }
 
+    private static void addRaycastHitTarget(List<PickTarget> out, CustomBlockHitboxManager.RaycastEntityHit rh) {
+        if (rh.tracked != null) {
+            ItemStack stack = rh.display != null
+                    ? CustomBlockWorldTracker.extractSyncedItemStack(rh.display)
+                    : ItemStack.EMPTY;
+            out.add(new PickTarget(rh.tracked.getState(), rh.tracked.getState().getModelId(), stack));
+        } else if (rh.display != null) {
+            addEntityTarget(out, rh.display);
+        }
+    }
+
     private static void addEntityTarget(List<PickTarget> out, Display.ItemDisplay display) {
         if (display == null) return;
         ItemStack stack = CustomBlockWorldTracker.extractSyncedItemStack(display);
-        TrackedCustomBlock tracked = CustomBlockWorldTracker.getBlockByEntityId(display.getId());
+        TrackedCustomBlock tracked = ModUtils.hasEntityId(display)
+                ? CustomBlockWorldTracker.getBlockByEntityId(display.getId())
+                : null;
         CustomBlockState state = tracked != null ? tracked.getState() : ResourcePackBlockIndex.resolveItemStack(stack);
+        if (state != null && state.getKind() == CustomBlockKind.OVERLAY) {
+            return;
+        }
         String modelId = state != null ? state.getModelId() : ResourcePackBlockIndex.resolveItemModelId(stack);
         if (state != null || (modelId != null && !modelId.startsWith("minecraft:")) || !stack.isEmpty()) {
             out.add(new PickTarget(state, modelId, stack));
@@ -173,7 +243,26 @@ public final class CustomBlockPickHandler {
                 ? invState.getModelId()
                 : ResourcePackBlockIndex.resolveItemModelId(invStack);
 
-        // 1. Texture match (works even when the display item/model differs completely from the inventory item/model)
+        String targetBlockId = resolveCanonicalBlockId(target.blockState, target.modelId);
+        String invBlockId = resolveCanonicalBlockId(invState, invModelId);
+
+        // Hard guard: two distinct known custom blocks (e.g. bronze pipe vs iron pipe, storage/1 vs storage/2)
+        // must NEVER match each other via texture or fallback overlap.
+        if (targetBlockId != null && invBlockId != null && !targetBlockId.equals(invBlockId)) {
+            return 0;
+        }
+        // Hard guard: if target is a known custom block and candidate is an unrecognized barrier, never match it.
+        if (targetBlockId != null && invBlockId == null && invStack.is(Items.BARRIER)) {
+            return 0;
+        }
+
+        // 1. Canonical custom block ID match
+        int idScore = 0;
+        if (targetBlockId != null && targetBlockId.equals(invBlockId)) {
+            idScore = invState != null ? 1000 : 920;
+        }
+
+        // 2. Texture match (works even when the display item/model differs completely from the inventory item/model)
         int textureScore = 0;
         if (targetTex != null && !targetTex.isEmpty()) {
             ResourcePackBlockIndex.ModelTextureInfo invTex = resolveStackTextures(client, invStack, invModelId);
@@ -186,19 +275,6 @@ public final class CustomBlockPickHandler {
                     if (stemOverlap > 0) {
                         textureScore = 750 + Math.min(stemOverlap * 10, 40);
                     }
-                }
-            }
-        }
-
-        // 2. Canonical custom block ID match (handles multiblock completed_on -> controller, wire/copper/100000 -> inventory, etc.)
-        int idScore = 0;
-        if (target.blockState != null) {
-            if (invState != null && target.blockState.getBlockId().equals(invState.getBlockId())) {
-                idScore = 1000;
-            } else if (invModelId != null) {
-                String mappedBlockId = BlockModelClassifier.classifyItemModelToBlockId(invModelId);
-                if (mappedBlockId != null && target.blockState.getBlockId().equals(mappedBlockId)) {
-                    idScore = 920;
                 }
             }
         }
@@ -219,8 +295,47 @@ public final class CustomBlockPickHandler {
         if (invStack.is(Items.BARRIER)) {
             score += 20;
         }
+        // For storages, strongly prefer an empty storage over one already containing items/fluids/gases
+        if (isStorageBlockId(invBlockId) && !hasStoredStorageContents(invStack)) {
+            score += 40;
+        }
 
         return score;
+    }
+
+    static String resolveCanonicalBlockId(CustomBlockState state, String modelId) {
+        if (state != null) {
+            return state.getBlockId();
+        }
+        if (modelId != null) {
+            return BlockModelClassifier.classifyItemModelToBlockId(modelId);
+        }
+        return null;
+    }
+
+    static boolean isStorageBlockId(String blockId) {
+        if (blockId == null) return false;
+        return blockId.startsWith("general:storage/")
+                || blockId.startsWith("general:fluid_storage/")
+                || blockId.startsWith("general:gas_storage/");
+    }
+
+    private static boolean hasStoredStorageContents(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        try {
+            //? if >=1.21 {
+            var customData = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+            if (customData == null) return false;
+            net.minecraft.nbt.CompoundTag tag = customData.copyTag();
+            return tag.contains("ItemStack") || tag.contains("Fluid") || tag.contains("FluidStack") || tag.contains("Gas");
+            //?} else {
+            /*if (!stack.hasTag() || stack.getTag() == null) return false;
+            net.minecraft.nbt.CompoundTag tag = stack.getTag();
+            return tag.contains("ItemStack") || tag.contains("Fluid") || tag.contains("FluidStack") || tag.contains("Gas");
+            *///?}
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static ResourcePackBlockIndex.ModelTextureInfo resolveTargetTextures(Minecraft client, PickTarget target) {

@@ -1524,7 +1524,11 @@ public class ItemDisplayBakingManager {
             boxEntry.pitch = result.pitch;
             boxEntry.renderState = result.sourceRenderState;
             boxEntry.data = result.sourceData;
+            if (CustomBlockHitboxManager.isEntityAabbMode()) {
+                CustomBlockHitboxManager.syncEntityBoundingBox(display);
+            }
         }
+        CustomBlockHitboxManager.invalidatePos(result.anchorPos);
 
         if (!result.bakeable || result.bakedInfo == null) {
             state.status = STATE_NOT_BAKEABLE;

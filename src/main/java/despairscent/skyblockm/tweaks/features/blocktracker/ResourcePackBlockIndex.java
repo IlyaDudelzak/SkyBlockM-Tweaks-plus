@@ -513,7 +513,7 @@ public final class ResourcePackBlockIndex {
         }
     }
 
-    private static Optional<Resource> getModelResource(ResourceManager manager, String ns, String path) {
+    public static Optional<Resource> getModelResource(ResourceManager manager, String ns, String path) {
         try {
             //? if >=1.21.11 {
             net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryBuild(ns, path);
@@ -784,9 +784,15 @@ public final class ResourcePackBlockIndex {
                 int index = node.has("index") && node.get("index").isJsonPrimitive() ? node.get("index").getAsInt() : 0;
                 if ("custom_model_data".equals(prop) && index == 0) {
                     if (node.has("fallback") && node.get("fallback").isJsonObject()) {
-                        String fb = extractDirectModelId(node.getAsJsonObject("fallback"));
-                        if (fb != null && fallbackHolder[0] == null) {
-                            fallbackHolder[0] = fb;
+                        JsonObject fbObj = node.getAsJsonObject("fallback");
+                        String fbType = stripMinecraftPrefix(getString(fbObj, "type"));
+                        if ("range_dispatch".equals(fbType)) {
+                            extractModernItemModels(fbObj, entries, fallbackHolder);
+                        } else {
+                            String fb = extractDirectModelId(fbObj);
+                            if (fb != null && fallbackHolder[0] == null) {
+                                fallbackHolder[0] = fb;
+                            }
                         }
                     }
                     JsonArray arr = getArray(node, "entries");
@@ -796,10 +802,16 @@ public final class ResourcePackBlockIndex {
                             JsonObject obj = el.getAsJsonObject();
                             if (!obj.has("threshold") || !obj.has("model") || !obj.get("model").isJsonObject()) continue;
                             float threshold = obj.get("threshold").getAsFloat();
-                            String modelId = extractDirectModelId(obj.getAsJsonObject("model"));
-                            if (modelId != null) {
-                                CustomBlockState state = BlockModelClassifier.classify(modelId);
-                                entries.add(new CmdEntry(threshold, modelId, state));
+                            JsonObject entryModel = obj.getAsJsonObject("model");
+                            String entryType = stripMinecraftPrefix(getString(entryModel, "type"));
+                            if ("range_dispatch".equals(entryType)) {
+                                extractModernItemModels(entryModel, entries, fallbackHolder);
+                            } else {
+                                String modelId = extractDirectModelId(entryModel);
+                                if (modelId != null) {
+                                    CustomBlockState state = BlockModelClassifier.classify(modelId);
+                                    entries.add(new CmdEntry(threshold, modelId, state));
+                                }
                             }
                         }
                     }
