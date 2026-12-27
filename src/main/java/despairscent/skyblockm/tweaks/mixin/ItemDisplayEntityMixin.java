@@ -2,6 +2,7 @@ package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayHitboxConfig;
+import despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,8 +17,12 @@ public class ItemDisplayEntityMixin {
 
     @Inject(method = "isPickable", at = @At("HEAD"), cancellable = true)
     private void onCanHit(CallbackInfoReturnable<Boolean> cir) {
-        if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
-            if ((Object) this instanceof Display.ItemDisplay) {
+        if ((Object) this instanceof Display.ItemDisplay display) {
+            if (WrenchInstantBreakManager.isOptimisticallyRemoved(display.blockPosition())) {
+                cir.setReturnValue(false);
+                return;
+            }
+            if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
                 cir.setReturnValue(true);
             }
         }
@@ -25,8 +30,12 @@ public class ItemDisplayEntityMixin {
 
     @Inject(method = "canBeCollidedWith", at = @At("HEAD"), cancellable = true)
     private void onIsCollidable(CallbackInfoReturnable<Boolean> cir) {
-        if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
-            if ((Object) this instanceof Display.ItemDisplay) {
+        if ((Object) this instanceof Display.ItemDisplay display) {
+            if (WrenchInstantBreakManager.isOptimisticallyRemoved(display.blockPosition())) {
+                cir.setReturnValue(false);
+                return;
+            }
+            if (CONFIG.itemDisplayHitbox.enabled && CONFIG.itemDisplayHitbox.hitboxType == ItemDisplayHitboxConfig.HitboxType.ENTITY_AABB) {
                 cir.setReturnValue(true);
             }
         }

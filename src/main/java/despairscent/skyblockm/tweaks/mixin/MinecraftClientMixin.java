@@ -86,6 +86,7 @@ public class MinecraftClientMixin implements IMinecraftClientAccessor {
     private void onTick(CallbackInfo ci) {
         skyblockm$checkAccountSwitch();
         despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager.tickRebuilds();
+        despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager.tick((Minecraft) (Object) this);
         despairscent.skyblockm.tweaks.features.autoreconnect.AutoReconnectManager.tick((Minecraft) (Object) this);
         Minecraft mc = (Minecraft) (Object) this;
         if (mc.getCurrentServer() != null) {

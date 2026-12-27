@@ -523,4 +523,158 @@ public final class BlockModelClassifier {
         }
         return sb.toString();
     }
+
+    /**
+     * Maps a custom item-model ID (e.g. {@code pipes:item/bronze/servo}, {@code electric_storage:item/terminal},
+     * {@code bonsai:item/oak_bonsai}) to the canonical block ID it places in the world, or {@code null} if unknown.
+     */
+    public static String classifyItemModelToBlockId(String rawModelId) {
+        String modelId = normalizeModelId(rawModelId);
+        if (modelId == null) return null;
+        int colon = modelId.indexOf(':');
+        if (colon <= 0) return null;
+        String ns = modelId.substring(0, colon);
+        String rest = modelId.substring(colon + 1);
+        if ("minecraft".equals(ns)) return null;
+
+        if (rest.startsWith("block/")) {
+            CustomBlockState state = classify(modelId);
+            return state != null ? state.getBlockId() : null;
+        }
+        if (!rest.startsWith("item/")) {
+            return null;
+        }
+
+        String itemPath = rest.substring("item/".length());
+        if (itemPath.isEmpty()) return null;
+
+        // pipes:item/<material>/servo -> pipes:servo/<material>
+        // pipes:item/<material>/filter -> pipes:filter/<material>
+        if ("pipes".equals(ns)) {
+            String[] segs = itemPath.split("/");
+            if (segs.length == 2 && ("servo".equals(segs[1]) || "filter".equals(segs[1]))) {
+                return "pipes:" + segs[1] + "/" + segs[0];
+            }
+        }
+
+        // electric_storage:item/* attachments
+        if ("electric_storage".equals(ns)) {
+            return switch (itemPath) {
+                case "terminal" -> "electric_storage:terminal/default";
+                case "crafting_terminal" -> "electric_storage:terminal/crafting";
+                case "pattern_encoding_terminal" -> "electric_storage:terminal/pattern_encoding";
+                case "import_bus" -> "electric_storage:buses/import";
+                case "export_bus" -> "electric_storage:buses/export";
+                case "monitor" -> "electric_storage:monitor";
+                case "cable_anchor" -> "electric_storage:cable_anchor";
+                default -> ns + ":" + itemPath;
+            };
+        }
+
+        // bonsai:item/<tree>_bonsai -> bonsai:<tree>_bonsai, and generic <ns>:item/<path> -> <ns>:<path>
+        return ns + ":" + itemPath;
+    }
+
+    /**
+     * Returns {@code true} for shared/placeholder textures (frames, empty slots, vanilla textures)
+     * that must not be used to equate two unrelated custom blocks.
+     */
+    public static boolean isGenericSharedTexture(String rawTextureId) {
+        String tex = normalizeTextureId(rawTextureId);
+        if (tex == null || tex.isEmpty()) return true;
+        if (tex.startsWith("minecraft:")) return true;
+        if (tex.endsWith("/empty") || tex.endsWith("_empty")) return true;
+        if (tex.startsWith("electricity:block/frame/")
+                || tex.startsWith("steam:block/frame/")
+                || tex.startsWith("general:block/mech_frame/")
+                || tex.equals("electricity:block/overclock/0")
+                || tex.equals("electricity:block/overclock/empty")
+                || tex.startsWith("mechsandtechs:block/destroy_stage/")) {
+            return true;
+        }
+        return false;
+    }
+
+    public static String normalizeTextureId(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        String s = raw.trim().replace('\\', '/');
+        if (s.startsWith("#")) return null;
+        if (s.endsWith(".png")) {
+            s = s.substring(0, s.length() - 4);
+        }
+        if (s.indexOf(':') < 0) {
+            return "minecraft:" + s;
+        }
+        return s.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Produces a canonical texture stem for fuzzy texture comparison across block states
+     * (e.g. {@code electricity:block/furnace_on} -> {@code electricity:furnace},
+     * {@code pipes:block/fluid/bronze} -> {@code pipes:fluid/bronze},
+     * {@code bonsai:block/oak_bonsai/4} -> {@code bonsai:oak_bonsai}).
+     */
+    public static String normalizeTextureStem(String rawTextureId) {
+        String tex = normalizeTextureId(rawTextureId);
+        if (tex == null) return null;
+        int colon = tex.indexOf(':');
+        if (colon <= 0) return tex;
+        String ns = tex.substring(0, colon);
+        String path = tex.substring(colon + 1);
+        if (path.startsWith("block/")) {
+            path = path.substring("block/".length());
+        } else if (path.startsWith("item/")) {
+            path = path.substring("item/".length());
+        }
+
+        String[] segs = path.split("/");
+        int end = segs.length;
+        // Strip trailing bitmask, direction, or inventory/stage segments
+        if (end >= 2) {
+            String last = segs[end - 1];
+            if (isBitMask(last, 6) || isBitMask(last, 4) || "inventory".equals(last) || DIRECTION_LEAVES.contains(last)) {
+                end--;
+            } else if (isAllDigits(last) && "bonsai".equals(ns)) {
+                end--;
+            }
+        }
+        if (end <= 0) return ns + ":" + path;
+
+        String leaf = segs[end - 1];
+        if (leaf.endsWith("_completed_mirrored_on")) {
+            leaf = leaf.substring(0, leaf.length() - "_completed_mirrored_on".length());
+        } else if (leaf.endsWith("_completed_mirrored")) {
+            leaf = leaf.substring(0, leaf.length() - "_completed_mirrored".length());
+        } else if (leaf.endsWith("_completed_on")) {
+            leaf = leaf.substring(0, leaf.length() - "_completed_on".length());
+        } else if (leaf.endsWith("_completed")) {
+            leaf = leaf.substring(0, leaf.length() - "_completed".length());
+        } else if (leaf.endsWith("_on")) {
+            leaf = leaf.substring(0, leaf.length() - "_on".length());
+        } else if (leaf.endsWith("_off")) {
+            leaf = leaf.substring(0, leaf.length() - "_off".length());
+        } else if (leaf.endsWith("_opened")) {
+            leaf = leaf.substring(0, leaf.length() - "_opened".length());
+        } else if (leaf.endsWith("_inventory")) {
+            leaf = leaf.substring(0, leaf.length() - "_inventory".length());
+        } else if (leaf.endsWith("_actived")) {
+            leaf = leaf.substring(0, leaf.length() - "_actived".length());
+        } else if (leaf.endsWith("_finished")) {
+            leaf = leaf.substring(0, leaf.length() - "_finished".length());
+        }
+
+        // Map completed/completed_on leaf inside multiblock directory to controller
+        if (end >= 2 && ("completed".equals(leaf) || "completed_on".equals(leaf) || "completed_mirrored".equals(leaf)
+                || "completed_mirrored_on".equals(leaf) || "controller".equals(leaf) || "controller_on".equals(leaf))) {
+            leaf = "controller";
+        }
+
+        if (leaf.isEmpty() && end > 1) {
+            return ns + ":" + join(segs, 0, end - 1);
+        }
+        if (end == 1) {
+            return ns + ":" + leaf;
+        }
+        return ns + ":" + join(segs, 0, end - 1) + "/" + leaf;
+    }
 }

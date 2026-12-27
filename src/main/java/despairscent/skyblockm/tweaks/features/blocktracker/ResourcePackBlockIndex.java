@@ -5,10 +5,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.ModelDataHelper;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -19,23 +22,57 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static despairscent.skyblockm.tweaks.ModUtils.LOGGER;
 
 /**
  * Dynamically indexes the active Minecraft {@link ResourceManager} on every resource reload
  * to map {@code (Item + CustomModelData)} and vanilla {@link BlockState} overrides directly
- * to their resource pack model IDs and classified {@link CustomBlockState}s.
+ * to their resource pack model IDs, textures, and classified {@link CustomBlockState}s.
  * <p>
- * Supports both Minecraft 1.21.4+ {@code assets/<ns>/items/*.json} item model definitions
- * and legacy &lt;=1.21.3 {@code assets/<ns>/models/item/*.json} override predicates,
- * plus {@code assets/<ns>/blockstates/*.json} across all supported versions.
+ * Also maintains a reverse lookup ({@code modelId -> (itemId, customModelData)}) so the mod
+ * can synthesize preview {@link ItemStack}s for connected conduits / placed blocks, and lazily
+ * resolves model texture signatures for middle-click pick-block matching.
  */
 public final class ResourcePackBlockIndex {
+
+    public static final class ModelItemSource {
+        public final String itemKey;
+        public final float cmd;
+        public final boolean hasCmd;
+
+        ModelItemSource(String itemKey, float cmd, boolean hasCmd) {
+            this.itemKey = itemKey;
+            this.cmd = cmd;
+            this.hasCmd = hasCmd;
+        }
+    }
+
+    public static final class ModelTextureInfo {
+        public static final ModelTextureInfo EMPTY = new ModelTextureInfo(Collections.emptySet(), Collections.emptySet());
+
+        /** Distinctive non-generic textures (e.g. {@code pipes:block/fluid/bronze}, {@code electricity:block/furnace_on}). */
+        public final Set<String> primaryTextures;
+        /** Normalized texture stems for state-invariant matching (e.g. {@code electricity:furnace}). */
+        public final Set<String> normalizedStems;
+
+        ModelTextureInfo(Set<String> primaryTextures, Set<String> normalizedStems) {
+            this.primaryTextures = primaryTextures;
+            this.normalizedStems = normalizedStems;
+        }
+
+        public boolean isEmpty() {
+            return primaryTextures.isEmpty() && normalizedStems.isEmpty();
+        }
+    }
 
     private static final class CmdEntry {
         final float threshold;
@@ -65,7 +102,6 @@ public final class ResourcePackBlockIndex {
                 this.blockStates = new CustomBlockState[0];
             } else {
                 entries.sort(Comparator.comparingDouble(e -> e.threshold));
-                // Keep last entry for duplicate thresholds (matches vanilla behavior)
                 List<CmdEntry> dedup = new ArrayList<>(entries.size());
                 for (CmdEntry e : entries) {
                     if (!dedup.isEmpty() && dedup.get(dedup.size() - 1).threshold == e.threshold) {
@@ -151,6 +187,7 @@ public final class ResourcePackBlockIndex {
 
     public static final class Snapshot {
         final Map<String, ItemModelTable> itemTables;
+        final Map<String, ModelItemSource> modelToItemSource;
         final Map<String, List<BlockStateVariantRule>> blockStateRules;
         final Set<String> overriddenVanillaBlocks;
         final int totalMappedModels;
@@ -158,6 +195,7 @@ public final class ResourcePackBlockIndex {
         final long reloadDurationMs;
 
         static final Snapshot EMPTY = new Snapshot(
+                Collections.emptyMap(),
                 Collections.emptyMap(),
                 Collections.emptyMap(),
                 Collections.emptySet(),
@@ -168,6 +206,7 @@ public final class ResourcePackBlockIndex {
 
         Snapshot(
                 Map<String, ItemModelTable> itemTables,
+                Map<String, ModelItemSource> modelToItemSource,
                 Map<String, List<BlockStateVariantRule>> blockStateRules,
                 Set<String> overriddenVanillaBlocks,
                 int totalMappedModels,
@@ -175,6 +214,7 @@ public final class ResourcePackBlockIndex {
                 long reloadDurationMs
         ) {
             this.itemTables = itemTables;
+            this.modelToItemSource = modelToItemSource;
             this.blockStateRules = blockStateRules;
             this.overriddenVanillaBlocks = overriddenVanillaBlocks;
             this.totalMappedModels = totalMappedModels;
@@ -204,6 +244,7 @@ public final class ResourcePackBlockIndex {
     }
 
     private static volatile Snapshot current = Snapshot.EMPTY;
+    private static final ConcurrentHashMap<String, ModelTextureInfo> TEXTURE_CACHE = new ConcurrentHashMap<>();
 
     private ResourcePackBlockIndex() {
     }
@@ -222,19 +263,22 @@ public final class ResourcePackBlockIndex {
     public static void reload(ResourceManager manager) {
         if (manager == null) {
             current = Snapshot.EMPTY;
+            TEXTURE_CACHE.clear();
             return;
         }
         long startNs = System.nanoTime();
         BlockModelClassifier.clearCache();
+        TEXTURE_CACHE.clear();
 
         Map<String, ItemModelTable> itemTables = new HashMap<>();
+        Map<String, ModelItemSource> modelToItemSource = new HashMap<>();
         Set<String> uniqueBlockIds = new HashSet<>();
         int[] mappedModelCount = new int[]{0};
 
         //? if >=1.21.4 {
-        loadModernItemDefinitions(manager, itemTables, uniqueBlockIds, mappedModelCount);
+        loadModernItemDefinitions(manager, itemTables, modelToItemSource, uniqueBlockIds, mappedModelCount);
         //?} else {
-        /*loadLegacyItemModels(manager, itemTables, uniqueBlockIds, mappedModelCount);
+        /*loadLegacyItemModels(manager, itemTables, modelToItemSource, uniqueBlockIds, mappedModelCount);
         *///?}
 
         Map<String, List<BlockStateVariantRule>> blockStateRules = new HashMap<>();
@@ -244,6 +288,7 @@ public final class ResourcePackBlockIndex {
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
         current = new Snapshot(
                 Collections.unmodifiableMap(itemTables),
+                Collections.unmodifiableMap(modelToItemSource),
                 Collections.unmodifiableMap(blockStateRules),
                 Collections.unmodifiableSet(overriddenVanillaBlocks),
                 mappedModelCount[0],
@@ -277,7 +322,7 @@ public final class ResourcePackBlockIndex {
     }
 
     /**
-     * Resolves an {@link ItemStack} to the raw resource pack model ID (even if not a block model), or {@code null}.
+     * Resolves an {@link ItemStack} to the raw resource pack model ID (including {@code ns:item/...} models), or {@code null}.
      */
     public static String resolveItemModelId(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return null;
@@ -291,6 +336,198 @@ public final class ResourcePackBlockIndex {
         float cmd = getCustomModelDataFloat(stack);
         boolean hasCmd = !Float.isNaN(cmd);
         return table.resolveModelId(hasCmd, hasCmd ? cmd : 0.0f);
+    }
+
+    /**
+     * Returns the preferred {@code (itemKey, customModelData)} mapping for a resource pack model ID, or {@code null}.
+     */
+    public static ModelItemSource findItemSourceForModel(String rawModelId) {
+        String normalized = BlockModelClassifier.normalizeModelId(rawModelId);
+        if (normalized == null) return null;
+        return current.modelToItemSource.get(normalized);
+    }
+
+    /**
+     * Synthesizes an {@link ItemStack} that renders as the specified resource pack {@code rawModelId}
+     * (e.g. {@code pipes:block/bronze/fluid/001010} or {@code electricity:block/furnace}), or {@code null}
+     * if no item definition in the active resource pack maps to that model.
+     */
+    public static ItemStack createStackForModel(String rawModelId, ItemStack templateStack) {
+        ModelItemSource src = findItemSourceForModel(rawModelId);
+        if (src == null) return null;
+
+        Item item = resolveRegisteredItem(src.itemKey);
+        if (item == null || item == Items.AIR) return null;
+
+        ItemStack stack = new ItemStack(item);
+        if (src.hasCmd) {
+            applyCustomModelData(stack, src.cmd);
+        }
+
+        // Preserve dye color on tintable items (e.g. ES cables on leather_horse_armor);
+        // default undyed leather_horse_armor to white (0xFFFFFF) so plain ES cables don't render leather brown.
+        if (item == Items.LEATHER_HORSE_ARMOR) {
+            int rgb = extractDyeColorRgb(templateStack);
+            applyDyeColorRgb(stack, rgb >= 0 ? rgb : 0xFFFFFF);
+        }
+
+        return stack;
+    }
+
+    /**
+     * Lazily resolves and caches the distinctive textures of a resource pack model JSON (following parent chains).
+     */
+    public static ModelTextureInfo getModelTextures(String rawModelId) {
+        String normalized = BlockModelClassifier.normalizeModelId(rawModelId);
+        if (normalized == null || normalized.startsWith("minecraft:")) {
+            return ModelTextureInfo.EMPTY;
+        }
+        ModelTextureInfo cached = TEXTURE_CACHE.get(normalized);
+        if (cached != null) {
+            return cached;
+        }
+
+        Minecraft client = Minecraft.getInstance();
+        ResourceManager manager = client != null ? client.getResourceManager() : null;
+        if (manager == null) {
+            return ModelTextureInfo.EMPTY;
+        }
+
+        ModelTextureInfo computed = computeModelTextures(manager, normalized);
+        TEXTURE_CACHE.put(normalized, computed);
+        return computed;
+    }
+
+    private static ModelTextureInfo computeModelTextures(ResourceManager manager, String modelId) {
+        Map<String, String> rawTex = new LinkedHashMap<>();
+        collectModelTexturesRecursive(manager, modelId, rawTex, new HashSet<>(), 0);
+        if (rawTex.isEmpty()) {
+            return ModelTextureInfo.EMPTY;
+        }
+
+        // Resolve #variable indirections
+        Map<String, String> resolved = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : rawTex.entrySet()) {
+            String key = entry.getKey();
+            String val = entry.getValue();
+            Set<String> seen = new HashSet<>();
+            while (val != null && val.startsWith("#") && seen.add(val)) {
+                val = rawTex.get(val.substring(1));
+            }
+            if (val != null && !val.startsWith("#")) {
+                String norm = BlockModelClassifier.normalizeTextureId(val);
+                if (norm != null) {
+                    resolved.put(key, norm);
+                }
+            }
+        }
+
+        if (resolved.isEmpty()) {
+            return ModelTextureInfo.EMPTY;
+        }
+
+        // Collect non-particle distinctive textures first
+        Set<String> nonParticleDistinctive = new LinkedHashSet<>();
+        String overlayTex = null;
+        for (Map.Entry<String, String> entry : resolved.entrySet()) {
+            if ("particle".equals(entry.getKey())) continue;
+            String tex = entry.getValue();
+            if (!BlockModelClassifier.isGenericSharedTexture(tex)) {
+                nonParticleDistinctive.add(tex);
+                if ("overlay".equals(entry.getKey())) {
+                    overlayTex = tex;
+                }
+            }
+        }
+
+        // If a multiblock part has a specific overlay (e.g. vacuum_freezer/pipe_in on top of vacuum_freezer/casing),
+        // keep the overlay as primary and drop the shared casing texture so pipe_in doesn't falsely match casing.
+        if (overlayTex != null && nonParticleDistinctive.size() > 1) {
+            final String keepOverlay = overlayTex;
+            nonParticleDistinctive.removeIf(t -> !t.equals(keepOverlay) && (t.endsWith("/casing") || t.endsWith("/cladding")));
+        }
+
+        // Fallback to particle only if no non-particle distinctive texture existed
+        if (nonParticleDistinctive.isEmpty()) {
+            String particle = resolved.get("particle");
+            if (particle != null && !BlockModelClassifier.isGenericSharedTexture(particle)) {
+                nonParticleDistinctive.add(particle);
+            }
+        }
+
+        if (nonParticleDistinctive.isEmpty()) {
+            return ModelTextureInfo.EMPTY;
+        }
+
+        Set<String> stems = new LinkedHashSet<>();
+        for (String tex : nonParticleDistinctive) {
+            String stem = BlockModelClassifier.normalizeTextureStem(tex);
+            if (stem != null && !stem.isEmpty()) {
+                stems.add(stem);
+            }
+        }
+
+        return new ModelTextureInfo(
+                Collections.unmodifiableSet(nonParticleDistinctive),
+                Collections.unmodifiableSet(stems)
+        );
+    }
+
+    private static void collectModelTexturesRecursive(
+            ResourceManager manager,
+            String modelId,
+            Map<String, String> outTextures,
+            Set<String> visited,
+            int depth
+    ) {
+        if (depth > 8 || modelId == null || !visited.add(modelId)) return;
+        int colon = modelId.indexOf(':');
+        if (colon <= 0) return;
+        String ns = modelId.substring(0, colon);
+        String path = modelId.substring(colon + 1);
+        if ("minecraft".equals(ns)) return;
+
+        Optional<Resource> resOpt = getModelResource(manager, ns, "models/" + path + ".json");
+        if (resOpt.isEmpty()) return;
+
+        try (Reader reader = resOpt.get().openAsReader()) {
+            JsonElement rootEl = JsonParser.parseReader(reader);
+            if (!rootEl.isJsonObject()) return;
+            JsonObject root = rootEl.getAsJsonObject();
+
+            String parent = getString(root, "parent");
+            if (parent != null && !parent.isEmpty()) {
+                String normParent = BlockModelClassifier.normalizeModelId(parent);
+                collectModelTexturesRecursive(manager, normParent, outTextures, visited, depth + 1);
+            }
+
+            if (root.has("textures") && root.get("textures").isJsonObject()) {
+                JsonObject texObj = root.getAsJsonObject("textures");
+                for (Map.Entry<String, JsonElement> e : texObj.entrySet()) {
+                    if (e.getValue().isJsonPrimitive()) {
+                        outTextures.put(e.getKey(), e.getValue().getAsString());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static Optional<Resource> getModelResource(ResourceManager manager, String ns, String path) {
+        try {
+            //? if >=1.21.11 {
+            net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryBuild(ns, path);
+            return id != null ? manager.getResource(id) : Optional.empty();
+            //?} elif >=1.21 {
+            /*net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryBuild(ns, path);
+            return id != null ? manager.getResource(id) : Optional.empty();
+            *///?} else {
+            /*net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryBuild(ns, path);
+            return id != null ? manager.getResource(id) : Optional.empty();
+            *///?}
+        } catch (Throwable ignored) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -361,10 +598,111 @@ public final class ResourcePackBlockIndex {
         return intCmd >= 0 ? (float) intCmd : Float.NaN;
     }
 
+    private static Item resolveRegisteredItem(String itemKey) {
+        if (itemKey == null || itemKey.isEmpty()) return null;
+        //? if >=1.21.11 {
+        net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(itemKey);
+        return id != null ? BuiltInRegistries.ITEM.getValue(id) : null;
+        //?} elif >=1.21.3 {
+        /*net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(itemKey);
+        return id != null ? BuiltInRegistries.ITEM.getValue(id) : null;
+        *///?} else {
+        /*net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(itemKey);
+        return id != null ? BuiltInRegistries.ITEM.get(id) : null;
+        *///?}
+    }
+
+    private static void applyCustomModelData(ItemStack stack, float cmd) {
+        //? if <=1.20.4 {
+        /*stack.getOrCreateTag().putInt("CustomModelData", Math.round(cmd));
+        *///?} elif <=1.21.3 {
+        /*stack.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
+                new net.minecraft.world.item.component.CustomModelData(Math.round(cmd)));
+        *///?} else {
+        stack.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
+                new net.minecraft.world.item.component.CustomModelData(
+                        List.of(cmd),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                ));
+        //?}
+    }
+
+    private static int extractDyeColorRgb(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return -1;
+        //? if >=1.21 {
+        try {
+            var dyed = stack.get(net.minecraft.core.component.DataComponents.DYED_COLOR);
+            if (dyed != null) {
+                return dyed.rgb() & 0xFFFFFF;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            var fw = stack.get(net.minecraft.core.component.DataComponents.FIREWORK_EXPLOSION);
+            if (fw != null && !fw.colors().isEmpty()) {
+                return fw.colors().getInt(0) & 0xFFFFFF;
+            }
+        } catch (Throwable ignored) {}
+        return -1;
+        //?} else {
+        /*try {
+            if (stack.hasTag() && stack.getTagElement("display") != null) {
+                var displayTag = stack.getTagElement("display");
+                if (displayTag != null && displayTag.contains("color", 99)) {
+                    return displayTag.getInt("color") & 0xFFFFFF;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return -1;
+        *///?}
+    }
+
+    private static void applyDyeColorRgb(ItemStack stack, int rgb) {
+        //? if >=1.21.5 {
+        try {
+            stack.set(net.minecraft.core.component.DataComponents.DYED_COLOR,
+                    new net.minecraft.world.item.component.DyedItemColor(rgb & 0xFFFFFF));
+        } catch (Throwable ignored) {}
+        //?} elif >=1.21 {
+        /*try {
+            stack.set(net.minecraft.core.component.DataComponents.DYED_COLOR,
+                    new net.minecraft.world.item.component.DyedItemColor(rgb & 0xFFFFFF, false));
+        } catch (Throwable ignored) {}
+        *///?} else {
+        /*try {
+            stack.getOrCreateTagElement("display").putInt("color", rgb & 0xFFFFFF);
+        } catch (Throwable ignored) {}
+        *///?}
+    }
+
+    private static void registerReverseMapping(
+            Map<String, ModelItemSource> reverseMap,
+            String modelId,
+            String itemKey,
+            float cmd,
+            boolean hasCmd
+    ) {
+        if (modelId == null || modelId.startsWith("minecraft:")) return;
+        ModelItemSource existing = reverseMap.get(modelId);
+        if (existing == null || itemSourcePriority(itemKey) > itemSourcePriority(existing.itemKey)) {
+            reverseMap.put(modelId, new ModelItemSource(itemKey, cmd, hasCmd));
+        }
+    }
+
+    private static int itemSourcePriority(String itemKey) {
+        if ("minecraft:barrier".equals(itemKey)) return 100;
+        if ("minecraft:leather_horse_armor".equals(itemKey)) return 80;
+        if ("minecraft:firework_star".equals(itemKey)) return 60;
+        if ("minecraft:paper".equals(itemKey)) return 50;
+        return 10;
+    }
+
     //? if >=1.21.4 {
     private static void loadModernItemDefinitions(
             ResourceManager manager,
             Map<String, ItemModelTable> outTables,
+            Map<String, ModelItemSource> reverseMap,
             Set<String> uniqueBlockIds,
             int[] mappedModelCount
     ) {
@@ -390,19 +728,26 @@ public final class ResourcePackBlockIndex {
 
                 CustomBlockState fallbackBlock = fallbackHolder[0] != null
                         ? BlockModelClassifier.classify(fallbackHolder[0]) : null;
-                boolean hasAnyCustomBlock = fallbackBlock != null;
+                boolean hasAnyCustomModel = fallbackHolder[0] != null && !fallbackHolder[0].startsWith("minecraft:");
                 if (fallbackBlock != null) {
                     uniqueBlockIds.add(fallbackBlock.getBlockId());
                     mappedModelCount[0]++;
                 }
+                if (fallbackHolder[0] != null && !fallbackHolder[0].startsWith("minecraft:")) {
+                    registerReverseMapping(reverseMap, fallbackHolder[0], itemKey, 0.0f, false);
+                }
+
                 for (CmdEntry cmdEntry : entries) {
+                    if (cmdEntry.modelId != null && !cmdEntry.modelId.startsWith("minecraft:")) {
+                        hasAnyCustomModel = true;
+                        registerReverseMapping(reverseMap, cmdEntry.modelId, itemKey, cmdEntry.threshold, true);
+                    }
                     if (cmdEntry.blockState != null) {
-                        hasAnyCustomBlock = true;
                         uniqueBlockIds.add(cmdEntry.blockState.getBlockId());
                         mappedModelCount[0]++;
                     }
                 }
-                if (hasAnyCustomBlock) {
+                if (hasAnyCustomModel) {
                     outTables.put(itemKey, new ItemModelTable(fallbackHolder[0], fallbackBlock, entries));
                 }
             } catch (Exception e) {
@@ -465,7 +810,6 @@ public final class ResourcePackBlockIndex {
             case "select" -> {
                 String prop = stripMinecraftPrefix(getString(node, "property"));
                 if ("display_context".equals(prop)) {
-                    // Skip GUI-only overlay branches (e.g. ViaBridge); check non-gui cases or fallback
                     JsonArray cases = getArray(node, "cases");
                     if (cases != null) {
                         for (JsonElement el : cases) {
@@ -491,7 +835,6 @@ public final class ResourcePackBlockIndex {
                 }
             }
             default -> {
-                // Special or empty models do not map to custom block models
             }
         }
     }
@@ -551,6 +894,7 @@ public final class ResourcePackBlockIndex {
     /*private static void loadLegacyItemModels(
             ResourceManager manager,
             Map<String, ItemModelTable> outTables,
+            Map<String, ModelItemSource> reverseMap,
             Set<String> uniqueBlockIds,
             int[] mappedModelCount
     ) {
@@ -571,26 +915,28 @@ public final class ResourcePackBlockIndex {
                 if (overrides == null || overrides.isEmpty()) continue;
 
                 List<CmdEntry> entries = new ArrayList<>();
-                boolean hasAnyCustomBlock = false;
+                boolean hasAnyCustomModel = false;
                 for (JsonElement el : overrides) {
                     if (!el.isJsonObject()) continue;
                     JsonObject ov = el.getAsJsonObject();
                     if (!ov.has("predicate") || !ov.get("predicate").isJsonObject()) continue;
                     JsonObject pred = ov.getAsJsonObject("predicate");
                     if (!pred.has("custom_model_data") || !pred.get("custom_model_data").isJsonPrimitive()) continue;
-                    // Ignore multi-predicate overrides if they also depend on unrelated dynamic predicates
                     String modelId = BlockModelClassifier.normalizeModelId(getString(ov, "model"));
                     if (modelId == null) continue;
                     float cmd = pred.get("custom_model_data").getAsFloat();
                     CustomBlockState state = BlockModelClassifier.classify(modelId);
                     entries.add(new CmdEntry(cmd, modelId, state));
+                    if (!modelId.startsWith("minecraft:")) {
+                        hasAnyCustomModel = true;
+                        registerReverseMapping(reverseMap, modelId, itemKey, cmd, true);
+                    }
                     if (state != null) {
-                        hasAnyCustomBlock = true;
                         uniqueBlockIds.add(state.getBlockId());
                         mappedModelCount[0]++;
                     }
                 }
-                if (hasAnyCustomBlock) {
+                if (hasAnyCustomModel) {
                     outTables.put(itemKey, new ItemModelTable(null, null, entries));
                 }
             } catch (Exception e) {

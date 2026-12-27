@@ -147,6 +147,7 @@ public class ModLoader implements ClientModInitializer {
             despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.deselect();
             despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.resetState();
             CustomBlockWorldTracker.clear();
+            despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager.clear();
         });
 
         // If reloaded live via Hotwire after game startup, CLIENT_STARTED has already fired

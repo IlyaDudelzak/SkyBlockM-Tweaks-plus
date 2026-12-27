@@ -27,6 +27,11 @@ public class BlockItemMixin {
         if (!(world instanceof ClientLevel) || !state.is(Blocks.BARRIER)) {
             return;
         }
-        ItemDisplayBakingManager.onClientBarrierPlaced(world, context.getClickedPos(), context.getItemInHand());
+        ItemDisplayBakingManager.onClientBarrierPlaced(
+                world,
+                context.getClickedPos(),
+                context.getItemInHand(),
+                context.getHorizontalDirection().getOpposite()
+        );
     }
 }

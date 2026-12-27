@@ -4,6 +4,7 @@ import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTrack
 import despairscent.skyblockm.tweaks.features.blocktracker.ResourcePackBlockIndex;
 import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
+import despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager;
 import despairscent.skyblockm.tweaks.mixininner.IClientWorldBakingAccess;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -87,6 +88,7 @@ public abstract class ClientWorldMixin implements IClientWorldBakingAccess {
 
     @Inject(method = "setServerVerifiedBlockState", at = @At("HEAD"))
     private void onHandleBlockUpdate(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
+        WrenchInstantBreakManager.onServerBlockUpdate(pos, state);
         ItemDisplayBakingManager.onBlockChanged(pos, state);
         CustomBlockWorldTracker.onBlockChanged(pos, state);
     }

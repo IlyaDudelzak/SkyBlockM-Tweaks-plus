@@ -245,6 +245,7 @@ public class ModUtils {
     public static final int CLICK_PICKUP = 0;
     public static final int CLICK_QUICK_MOVE = 1;
     public static final int CLICK_THROW = 2;
+    public static final int CLICK_SWAP = 3;
 
     public static boolean hasEntityId(net.minecraft.world.entity.Entity entity) {
         if (entity == null) return false;
@@ -316,6 +317,7 @@ public class ModUtils {
         /*net.minecraft.world.inventory.ContainerInput input = switch (action) {
             case CLICK_QUICK_MOVE -> net.minecraft.world.inventory.ContainerInput.QUICK_MOVE;
             case CLICK_THROW -> net.minecraft.world.inventory.ContainerInput.THROW;
+            case CLICK_SWAP -> net.minecraft.world.inventory.ContainerInput.SWAP;
             default -> net.minecraft.world.inventory.ContainerInput.PICKUP;
         };
         gameMode.handleContainerInput(containerId, slotId, button, input, player);
@@ -323,6 +325,7 @@ public class ModUtils {
         net.minecraft.world.inventory.ClickType clickType = switch (action) {
             case CLICK_QUICK_MOVE -> net.minecraft.world.inventory.ClickType.QUICK_MOVE;
             case CLICK_THROW -> net.minecraft.world.inventory.ClickType.THROW;
+            case CLICK_SWAP -> net.minecraft.world.inventory.ClickType.SWAP;
             default -> net.minecraft.world.inventory.ClickType.PICKUP;
         };
         gameMode.handleInventoryMouseClick(containerId, slotId, button, clickType, player);

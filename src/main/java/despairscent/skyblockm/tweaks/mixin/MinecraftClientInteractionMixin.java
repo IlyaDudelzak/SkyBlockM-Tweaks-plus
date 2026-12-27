@@ -2,6 +2,7 @@ package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayHitboxConfig;
+import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockPickHandler;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
 import net.minecraft.client.Minecraft;
@@ -105,7 +106,12 @@ public class MinecraftClientInteractionMixin {
     @Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true)
     //?}
     private void blockPickItemOnPhantomBook(CallbackInfo ci) {
-        if (PhantomKnowledgeBookModule.isSelected((Minecraft) (Object) this)) {
+        Minecraft mc = (Minecraft) (Object) this;
+        if (PhantomKnowledgeBookModule.isSelected(mc)) {
+            ci.cancel();
+            return;
+        }
+        if (CustomBlockPickHandler.tryPickCustomBlock(mc)) {
             ci.cancel();
         }
     }

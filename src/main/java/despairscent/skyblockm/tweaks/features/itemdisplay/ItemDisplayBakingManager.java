@@ -2,6 +2,11 @@ package despairscent.skyblockm.tweaks.features.itemdisplay;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayBakingConfig;
+import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockKind;
+import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockState;
+import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTracker;
+import despairscent.skyblockm.tweaks.features.blocktracker.ResourcePackBlockIndex;
+import despairscent.skyblockm.tweaks.features.blocktracker.TrackedCustomBlock;
 import despairscent.skyblockm.tweaks.mixininner.IClientWorldBakingAccess;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -24,6 +29,7 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
 //?}
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
@@ -60,7 +66,6 @@ import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.color.item.ItemColors;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.core.Direction;
 *///?}
 //? if <1.21 {
 /*import net.minecraft.nbt.CompoundTag;
@@ -389,7 +394,26 @@ public class ItemDisplayBakingManager {
     private static final ConcurrentHashMap<Long, Long> PENDING_SECTION_REBUILDS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Long> SECTION_LAST_REBUILD = new ConcurrentHashMap<>();
     private static final ConcurrentLinkedQueue<Integer> PENDING_TICK_SUPPRESS = new ConcurrentLinkedQueue<>();
+    private static final class PreviewConduitMeta {
+        final String blockId;
+        final String namespace;
+        final String path;
+        final ItemStack templateStack;
+
+        PreviewConduitMeta(String blockId, String namespace, String path, ItemStack templateStack) {
+            this.blockId = blockId;
+            this.namespace = namespace;
+            this.path = path;
+            this.templateStack = templateStack;
+        }
+    }
+
+    private static final Direction[] CONDUIT_BIT_ORDER = new Direction[]{
+            Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.UP, Direction.DOWN
+    };
+
     private static final ConcurrentHashMap<BlockPos, Long> PREVIEW_EXPIRATIONS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<BlockPos, PreviewConduitMeta> PREVIEW_CONDUITS = new ConcurrentHashMap<>();
     private static final AtomicInteger NEXT_PREVIEW_ID = new AtomicInteger(-1);
     private static int SYNC_BAKES_THIS_TICK = 0;
     private static long LAST_PLAYER_CHUNK_REBUILD = 0L;
@@ -889,6 +913,7 @@ public class ItemDisplayBakingManager {
      */
     private static boolean upsertStaticDisplay(BlockPos anchorPos, BakedEntityInfo newInfo) {
         PREVIEW_EXPIRATIONS.remove(anchorPos);
+        PREVIEW_CONDUITS.remove(anchorPos);
         boolean[] changed = new boolean[]{true};
         STATIC_DISPLAYS.compute(anchorPos, (k, arr) -> {
             if (arr == null || arr.length == 0) {
@@ -957,12 +982,20 @@ public class ItemDisplayBakingManager {
         *///?}
     }
 
+    public static void onClientBarrierPlaced(Level world, BlockPos pos, ItemStack stack) {
+        onClientBarrierPlaced(world, pos, stack, null);
+    }
+
     /**
      * Immediately bakes a temporary client-side preview at pos when the player places a custom
      * minecraft:barrier block item, giving 0-frame placement feedback while waiting for the server
      * to spawn the authoritative ItemDisplayEntity.
+     * <p>
+     * For pipes/wires/cables (conduits), automatically computes the 6-bit connection mask against
+     * neighboring matching conduits (including adjacent pending previews). For regular blocks/machines,
+     * resolves inventory models to their world block model and rotates the preview toward the player.
      */
-    public static void onClientBarrierPlaced(Level world, BlockPos pos, ItemStack stack) {
+    public static void onClientBarrierPlaced(Level world, BlockPos pos, ItemStack stack, Direction facingTowardPlayer) {
         if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
             return;
         }
@@ -970,27 +1003,131 @@ public class ItemDisplayBakingManager {
             return;
         }
         BlockPos immutablePos = pos.immutable();
-        BakedEntityInfo[] existing = STATIC_DISPLAYS.get(immutablePos);
-        if (existing != null) {
-            for (BakedEntityInfo info : existing) {
-                if (info.entityId >= 0) {
-                    return; // Real server display already present here
+        if (hasRealServerDisplayAt(immutablePos)) {
+            return;
+        }
+
+        CustomBlockState heldState = ResourcePackBlockIndex.resolveItemStack(stack);
+        ItemStack previewStack = stack;
+        float previewYaw = 0.0f;
+        PreviewConduitMeta conduitMeta = null;
+
+        if (heldState != null && heldState.getKind() == CustomBlockKind.CONDUIT) {
+            conduitMeta = new PreviewConduitMeta(
+                    heldState.getBlockId(),
+                    heldState.getNamespace(),
+                    heldState.getPath(),
+                    stack.copy()
+            );
+            String maskBits = computeConduitConnectionBits(immutablePos, heldState.getBlockId());
+            String connectedModelId = heldState.getNamespace() + ":block/" + heldState.getPath() + "/" + maskBits;
+            ItemStack synthesized = ResourcePackBlockIndex.createStackForModel(connectedModelId, stack);
+            if (synthesized != null) {
+                previewStack = synthesized;
+            }
+            previewYaw = 0.0f;
+        } else {
+            if (heldState != null && heldState.isInventoryModel()) {
+                String worldModelId = heldState.getNamespace() + ":block/" + heldState.getPath();
+                ItemStack worldStack = ResourcePackBlockIndex.createStackForModel(worldModelId, stack);
+                if (worldStack != null) {
+                    previewStack = worldStack;
                 }
+            }
+            if (facingTowardPlayer != null) {
+                previewYaw = horizontalFacingToYaw(facingTowardPlayer);
             }
         }
 
-        //? if >=1.21.8 {
+        boolean inserted = bakeClientPreviewAt(world, immutablePos, previewStack, previewYaw);
+        if (inserted) {
+            if (conduitMeta != null) {
+                PREVIEW_CONDUITS.put(immutablePos, conduitMeta);
+                refreshAdjacentConduitPreviews(world, immutablePos, conduitMeta.blockId);
+            } else {
+                PREVIEW_CONDUITS.remove(immutablePos);
+            }
+        }
+    }
+
+    private static boolean hasRealServerDisplayAt(BlockPos pos) {
+        BakedEntityInfo[] existing = STATIC_DISPLAYS.get(pos);
+        if (existing != null) {
+            for (BakedEntityInfo info : existing) {
+                if (info.entityId >= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static float horizontalFacingToYaw(Direction facing) {
+        return switch (facing) {
+            case SOUTH -> 0.0f;
+            case WEST -> 90.0f;
+            case NORTH -> 180.0f;
+            case EAST -> 270.0f;
+            default -> 0.0f;
+        };
+    }
+
+    private static boolean conduitsConnect(String blockIdA, String blockIdB) {
+        if (blockIdA == null || blockIdB == null) return false;
+        if (blockIdA.equals(blockIdB)) return true;
+        return blockIdA.startsWith("electric_storage:cable/") && blockIdB.startsWith("electric_storage:cable/");
+    }
+
+    private static boolean hasMatchingConduitAt(BlockPos pos, String blockId) {
+        PreviewConduitMeta preview = PREVIEW_CONDUITS.get(pos);
+        if (preview != null && conduitsConnect(blockId, preview.blockId)) {
+            return true;
+        }
+        for (TrackedCustomBlock tracked : CustomBlockWorldTracker.getBlocksAt(pos)) {
+            if (tracked.getKind() == CustomBlockKind.CONDUIT && conduitsConnect(blockId, tracked.getBlockId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String computeConduitConnectionBits(BlockPos pos, String blockId) {
+        char[] bits = new char[6];
+        for (int i = 0; i < 6; i++) {
+            bits[i] = hasMatchingConduitAt(pos.relative(CONDUIT_BIT_ORDER[i]), blockId) ? '1' : '0';
+        }
+        return new String(bits);
+    }
+
+    private static void refreshAdjacentConduitPreviews(Level world, BlockPos placedPos, String placedBlockId) {
+        for (Direction dir : CONDUIT_BIT_ORDER) {
+            BlockPos neighborPos = placedPos.relative(dir);
+            PreviewConduitMeta neighborMeta = PREVIEW_CONDUITS.get(neighborPos);
+            if (neighborMeta == null || !conduitsConnect(placedBlockId, neighborMeta.blockId)) {
+                continue;
+            }
+            if (hasRealServerDisplayAt(neighborPos)) {
+                PREVIEW_CONDUITS.remove(neighborPos);
+                continue;
+            }
+            String updatedMask = computeConduitConnectionBits(neighborPos, neighborMeta.blockId);
+            String modelId = neighborMeta.namespace + ":block/" + neighborMeta.path + "/" + updatedMask;
+            ItemStack updatedStack = ResourcePackBlockIndex.createStackForModel(modelId, neighborMeta.templateStack);
+            if (updatedStack != null) {
+                bakeClientPreviewAt(world, neighborPos, updatedStack, 0.0f);
+            }
+        }
+    }
+
+    private static boolean bakeClientPreviewAt(Level world, BlockPos immutablePos, ItemStack stack, float yaw) {
         Object itemTransform = ItemDisplayContext.NONE;
-        //?} else {
-        /*Object itemTransform = ItemDisplayContext.NONE;
-        *///?}
 
         ResolvedItemModel resolved = getOrResolveModel(stack, itemTransform);
         if (!resolved.bakeableModel || resolved.layers.length == 0) {
-            return;
+            return false;
         }
         if (resolved.hasTranslucentQuads && !CONFIG.itemDisplayBaking.bakeTranslucent) {
-            return;
+            return false;
         }
 
         AABB rawBounds = resolved.rawBounds;
@@ -999,11 +1136,23 @@ public class ItemDisplayBakingManager {
             double sy = rawBounds.maxY - rawBounds.minY;
             double sz = rawBounds.maxZ - rawBounds.minZ;
             if (sx > 1.5 || sy > 1.5 || sz > 1.5) {
-                return;
+                return false;
             }
         }
 
         PoseStack boundsMs = new PoseStack();
+        if (Math.abs(yaw) > 0.01f) {
+            Quaternionf billboardRot = new Quaternionf().rotationYXZ(
+                    (float) Math.toRadians(-yaw),
+                    0.0f,
+                    0.0f
+            );
+            //? if >=26.3 {
+            /*boundsMs.rotate(billboardRot);
+            *///?} else {
+            boundsMs.mulPose(billboardRot);
+            //?}
+        }
         //? if >=26.3 {
         /*boundsMs.rotate(Axis.YP.rotation((float) Math.PI));
         *///?} else {
@@ -1066,7 +1215,7 @@ public class ItemDisplayBakingManager {
 
         PreBakedQuad.PackedQuads packed = builder.build();
         if (packed == null) {
-            return;
+            return false;
         }
 
         int previewId = NEXT_PREVIEW_ID.updateAndGet(v -> v <= -1_000_000_000 ? -1 : v - 1);
@@ -1075,7 +1224,7 @@ public class ItemDisplayBakingManager {
                 immutablePos,
                 resolved.canonicalKey,
                 packed,
-                0.0f,
+                yaw,
                 0.0f,
                 immutablePos.getX() + 0.5,
                 immutablePos.getY() + 0.5,
@@ -1100,6 +1249,7 @@ public class ItemDisplayBakingManager {
             PREVIEW_EXPIRATIONS.put(immutablePos, System.currentTimeMillis() + PREVIEW_TTL_MS);
             triggerImmediateSectionRebuild(Minecraft.getInstance(), world, immutablePos);
         }
+        return inserted[0];
     }
 
     private static void triggerImmediateSectionRebuild(Minecraft client, Level world, BlockPos pos) {
@@ -1548,6 +1698,13 @@ public class ItemDisplayBakingManager {
         }
     }
 
+    public static void onOptimisticBarrierRemoved(Level world, BlockPos pos) {
+        if (pos == null) return;
+        BlockPos immutablePos = pos.immutable();
+        onBlockChanged(immutablePos, Blocks.AIR.defaultBlockState());
+        triggerImmediateSectionRebuild(Minecraft.getInstance(), world, immutablePos);
+    }
+
     public static void onBlockChanged(BlockPos pos, BlockState newState) {
         if (newState.is(Blocks.BARRIER)) {
             // Wake up any displays at pos OR in hollow cavities above/adjacent to this barrier (up to y+2)
@@ -1568,6 +1725,7 @@ public class ItemDisplayBakingManager {
         }
 
         PREVIEW_EXPIRATIONS.remove(pos);
+        PREVIEW_CONDUITS.remove(pos);
         BakedEntityInfo[] removed = STATIC_DISPLAYS.remove(pos);
         if (removed != null && removed.length > 0) {
             Minecraft client = Minecraft.getInstance();
@@ -1707,6 +1865,7 @@ public class ItemDisplayBakingManager {
                 if (now >= entry.getValue()) {
                     BlockPos pos = entry.getKey();
                     it.remove();
+                    PREVIEW_CONDUITS.remove(pos);
                     boolean[] removedPreview = new boolean[]{false};
                     STATIC_DISPLAYS.computeIfPresent(pos, (k, arr) -> {
                         int realCount = 0;
@@ -1889,6 +2048,7 @@ public class ItemDisplayBakingManager {
         SECTION_LAST_REBUILD.clear();
         PENDING_TICK_SUPPRESS.clear();
         PREVIEW_EXPIRATIONS.clear();
+        PREVIEW_CONDUITS.clear();
         SYNC_BAKES_THIS_TICK = 0;
         LAST_PLAYER_CHUNK_REBUILD = 0L;
         ModelBoundsCache.clear();

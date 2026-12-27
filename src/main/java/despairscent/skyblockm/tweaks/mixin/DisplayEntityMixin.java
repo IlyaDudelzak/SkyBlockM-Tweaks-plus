@@ -5,6 +5,7 @@ import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTrack
 import despairscent.skyblockm.tweaks.features.itemdisplay.HitboxUtils;
 import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
+import despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
@@ -92,10 +93,16 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
 
     @Inject(method = "shouldRenderAtSqrDistance(D)Z", at = @At("HEAD"), cancellable = true)
     private void onShouldRender(double distance, CallbackInfoReturnable<Boolean> cir) {
-        if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled && (Object) this instanceof Display.ItemDisplay display) {
-            // If it is baked into a chunk, DON'T render it as a dynamic entity!
-            if (ItemDisplayBakingManager.shouldHideEntity(display)) {
+        if ((Object) this instanceof Display.ItemDisplay display) {
+            if (WrenchInstantBreakManager.isOptimisticallyRemoved(display.blockPosition())) {
                 cir.setReturnValue(false);
+                return;
+            }
+            if (CONFIG != null && CONFIG.itemDisplayBaking != null && CONFIG.itemDisplayBaking.enabled) {
+                // If it is baked into a chunk, DON'T render it as a dynamic entity!
+                if (ItemDisplayBakingManager.shouldHideEntity(display)) {
+                    cir.setReturnValue(false);
+                }
             }
         }
     }

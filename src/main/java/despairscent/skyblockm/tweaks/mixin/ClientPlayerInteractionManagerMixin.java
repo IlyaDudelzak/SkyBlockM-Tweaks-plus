@@ -1,6 +1,7 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
+import despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.core.BlockPos;
@@ -38,5 +39,6 @@ public class ClientPlayerInteractionManagerMixin {
                 this.destroyDelay = 0;
             }
         }
+        WrenchInstantBreakManager.onWrenchShiftAttackBlock(this.minecraft, pos);
     }
 }
