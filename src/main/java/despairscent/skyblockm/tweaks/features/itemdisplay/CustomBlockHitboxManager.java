@@ -69,6 +69,20 @@ public final class CustomBlockHitboxManager {
         }
     }
 
+    private static final class PreviewHitboxEntry {
+        final String modelId;
+        final float yaw;
+        final long expiresAtMs;
+        final int overrideEntityId; // < 0 for newly placed preview block; >= 0 when overriding an existing entity's model
+
+        PreviewHitboxEntry(String modelId, float yaw, long expiresAtMs, int overrideEntityId) {
+            this.modelId = modelId;
+            this.yaw = yaw;
+            this.expiresAtMs = expiresAtMs;
+            this.overrideEntityId = overrideEntityId;
+        }
+    }
+
     private static final int MAX_SHAPE_CACHE_SIZE = 32768;
     private static final int MAX_MODEL_CACHE_SIZE = 8192;
     private static final double MIN_BOX_EXTENT = 1.0e-4;
@@ -79,6 +93,7 @@ public final class CustomBlockHitboxManager {
 
     private static final ConcurrentHashMap<String, List<AABB>> MODEL_BOXES_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<BlockPos, VoxelShape> SHAPE_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<BlockPos, PreviewHitboxEntry> PREVIEW_HITBOXES = new ConcurrentHashMap<>();
 
     private static volatile boolean initialized = false;
 
@@ -91,11 +106,17 @@ public final class CustomBlockHitboxManager {
         CustomBlockWorldTracker.addListener(new CustomBlockWorldTracker.Listener() {
             @Override
             public void onBlockAdded(BlockPos pos, TrackedCustomBlock block) {
+                if (block != null && block.getKind() != CustomBlockKind.OVERLAY) {
+                    clearPreviewHitbox(pos);
+                }
                 invalidatePos(pos);
             }
 
             @Override
             public void onBlockChanged(BlockPos pos, TrackedCustomBlock oldBlock, TrackedCustomBlock newBlock) {
+                if (newBlock != null && newBlock.getKind() != CustomBlockKind.OVERLAY) {
+                    clearPreviewHitbox(pos);
+                }
                 invalidatePos(pos);
             }
 
@@ -107,6 +128,7 @@ public final class CustomBlockHitboxManager {
             @Override
             public void onCleared() {
                 SHAPE_CACHE.clear();
+                PREVIEW_HITBOXES.clear();
             }
         });
     }
@@ -138,12 +160,50 @@ public final class CustomBlockHitboxManager {
 
     public static void clear() {
         SHAPE_CACHE.clear();
+        PREVIEW_HITBOXES.clear();
     }
 
     public static void invalidatePos(BlockPos pos) {
         if (pos != null) {
             SHAPE_CACHE.remove(pos.immutable());
         }
+    }
+
+    /**
+     * Registers a temporary client-side preview hitbox at {@code pos} for a newly placed custom barrier block,
+     * eliminating the 1x1x1 barrier outline flash while waiting for the server's ItemDisplay entity.
+     */
+    public static void registerPreviewHitbox(BlockPos pos, String modelId, float yaw, long ttlMs) {
+        if (pos == null || modelId == null || modelId.isEmpty()) return;
+        BlockPos key = pos.immutable();
+        PREVIEW_HITBOXES.put(key, new PreviewHitboxEntry(modelId, yaw, System.currentTimeMillis() + ttlMs, -1));
+        SHAPE_CACHE.remove(key);
+    }
+
+    /**
+     * Registers a temporary hitbox override for a specific existing neighbor entity (e.g. a real conduit
+     * gaining a connection arm toward a newly placed matching conduit).
+     */
+    public static void registerNeighborOverrideHitbox(BlockPos pos, int entityId, String modelId, float yaw, long ttlMs) {
+        if (pos == null || entityId < 0 || modelId == null || modelId.isEmpty()) return;
+        BlockPos key = pos.immutable();
+        PREVIEW_HITBOXES.put(key, new PreviewHitboxEntry(modelId, yaw, System.currentTimeMillis() + ttlMs, entityId));
+        SHAPE_CACHE.remove(key);
+    }
+
+    public static void clearPreviewHitbox(BlockPos pos) {
+        if (pos == null) return;
+        BlockPos key = pos.immutable();
+        if (PREVIEW_HITBOXES.remove(key) != null) {
+            SHAPE_CACHE.remove(key);
+        }
+    }
+
+    public static void extendPreviewHitbox(BlockPos pos, long ttlMs) {
+        if (pos == null) return;
+        BlockPos key = pos.immutable();
+        PREVIEW_HITBOXES.computeIfPresent(key, (k, existing) ->
+                new PreviewHitboxEntry(existing.modelId, existing.yaw, System.currentTimeMillis() + ttlMs, existing.overrideEntityId));
     }
 
     public static boolean isCustomHitboxEnabled() {
@@ -365,12 +425,27 @@ public final class CustomBlockHitboxManager {
         List<AABB> clampedLocalBoxes = new ArrayList<>();
         Set<Integer> seenEntityIds = new HashSet<>();
 
+        PreviewHitboxEntry preview = PREVIEW_HITBOXES.get(pos);
+        if (preview != null && System.currentTimeMillis() >= preview.expiresAtMs) {
+            PREVIEW_HITBOXES.remove(pos, preview);
+            preview = null;
+        }
+        if (preview != null) {
+            // Do not permanently cache temporary preview shapes
+            cacheable[0] = false;
+        }
+
         List<TrackedCustomBlock> trackedList = CustomBlockWorldTracker.getBlocksAt(pos);
         for (TrackedCustomBlock tracked : trackedList) {
             if (tracked.getKind() == CustomBlockKind.OVERLAY) continue;
             if (tracked.getSource() != TrackedCustomBlock.Source.ITEM_DISPLAY) continue;
             int eid = tracked.getEntityId();
             seenEntityIds.add(eid);
+
+            if (preview != null && preview.overrideEntityId == eid) {
+                collectClampedLocalBoxes(pos, getPreviewModelWorldBoxes(pos, preview.modelId, preview.yaw), clampedLocalBoxes);
+                continue;
+            }
 
             Display.ItemDisplay liveDisplay = null;
             Entity ent = level.getEntity(eid);
@@ -395,6 +470,11 @@ public final class CustomBlockHitboxManager {
             }
         }
 
+        // If no server display exists yet at pos, use the client-side placement preview hitbox (0-frame, no 1x1x1 flash)
+        if (clampedLocalBoxes.isEmpty() && preview != null && preview.overrideEntityId < 0) {
+            collectClampedLocalBoxes(pos, getPreviewModelWorldBoxes(pos, preview.modelId, preview.yaw), clampedLocalBoxes);
+        }
+
         if (clampedLocalBoxes.isEmpty()) {
             return null;
         }
@@ -404,6 +484,25 @@ public final class CustomBlockHitboxManager {
             combined = Shapes.or(combined, Shapes.box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ));
         }
         return combined.isEmpty() ? null : combined;
+    }
+
+    private static List<AABB> getPreviewModelWorldBoxes(BlockPos pos, String modelId, float yaw) {
+        List<AABB> modelBoxes = getCachedModelBoxes(modelId);
+        if (modelBoxes.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Matrix4f matrix = buildDisplayMatrix(null, yaw, 0.0f);
+        double ex = pos.getX() + 0.5;
+        double ey = pos.getY() + 0.5;
+        double ez = pos.getZ() + 0.5;
+        List<AABB> out = new ArrayList<>(modelBoxes.size());
+        for (AABB local : modelBoxes) {
+            AABB wb = transformBox(local, matrix, ex, ey, ez);
+            if (wb != null) {
+                out.add(wb);
+            }
+        }
+        return out;
     }
 
     private static void collectClampedLocalBoxes(BlockPos pos, List<AABB> worldBoxes, List<AABB> outLocal) {
