@@ -115,15 +115,15 @@ public abstract class DrawContextMixin {
             return;
         }
 
-        if (bgColor >>> 24 != 0) {
-            //? if >=26.1 {
-            /*((GuiGraphicsExtractor) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
-            *///?} else {
-            ((GuiGraphics) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
-            //?}
-        }
-
         if (itemInside != null && !itemInside.isEmpty()) {
+            if (bgColor >>> 24 != 0) {
+                //? if >=26.1 {
+                /*((GuiGraphicsExtractor) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+                *///?} else {
+                ((GuiGraphics) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+                //?}
+            }
+
             isRenderingItemInside = true;
             try {
                 //? if >=26.1 {
@@ -441,11 +441,11 @@ public abstract class DrawContextMixin {
             return;
         }
 
-        if (bgColor >>> 24 != 0) {
-            ((GuiGraphics) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
-        }
-
         if (itemInside != null && !itemInside.isEmpty()) {
+            if (bgColor >>> 24 != 0) {
+                ((GuiGraphics) (Object) this).fill(x, y, x + 16, y + 16, bgColor);
+            }
+
             isRenderingItemInside = true;
             try {
                 this.renderItem(entity, world, itemInside, x, y, seed);
@@ -783,6 +783,11 @@ public class DrawContextMixin {
             return;
         }
 
+        if (itemInside == null || itemInside.isEmpty()) {
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            return;
+        }
+
         BakedModel itemInsideModel = this.minecraft.getItemRenderer().getModel(itemInside, world, entity, seed);
 
         if (itemInsideModel.usesBlockLight()) {
@@ -1096,6 +1101,11 @@ public class DrawContextMixin {
             return;
         }
 
+        if (itemInside == null || itemInside.isEmpty()) {
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            return;
+        }
+
         BakedModel itemInsideModel = this.minecraft.getItemRenderer().getModel(itemInside, world, entity, seed);
 
         if (itemInsideModel.usesBlockLight()) {
@@ -1397,6 +1407,11 @@ public class DrawContextMixin {
                 return;
             }
         } else {
+            itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
+            return;
+        }
+
+        if (itemInside == null || itemInside.isEmpty()) {
             itemRenderer.render(stack, renderMode, leftHanded, matrices, vertexConsumers, light, overlay, model);
             return;
         }
