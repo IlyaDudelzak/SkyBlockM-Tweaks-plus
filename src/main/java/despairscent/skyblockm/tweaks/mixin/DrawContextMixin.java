@@ -281,13 +281,17 @@ public abstract class DrawContextMixin {
             boolean right = true;
             boolean upper = false;
 
-            if (count == null && !hasAutocraft && CONFIG.terminalStackCount.cleanTitle && StoredCountUtils.isElectricStorageScreen()) {
+            if (CONFIG.terminalStackCount.cleanTitle && StoredCountUtils.isElectricStorageScreen()) {
                 StoredCountUtils.ViaBridgeOverlayInfo overlay = StoredCountUtils.parseViaBridgeOverlay(stack);
                 if (overlay != null) {
-                    count = overlay.text();
-                    right = overlay.right();
-                    upper = overlay.upper();
-                    hasAutocraft = overlay.hasPlusBadge();
+                    if (count == null && !hasAutocraft) {
+                        count = overlay.text();
+                        right = overlay.right();
+                        upper = overlay.upper();
+                    }
+                    if (!hasAutocraft && overlay.hasPlusBadge()) {
+                        hasAutocraft = true;
+                    }
                 }
             }
 
@@ -581,13 +585,17 @@ public abstract class DrawContextMixin {
             boolean right = true;
             boolean upper = false;
 
-            if (count == null && !hasAutocraft && CONFIG.terminalStackCount.cleanTitle && StoredCountUtils.isElectricStorageScreen()) {
+            if (CONFIG.terminalStackCount.cleanTitle && StoredCountUtils.isElectricStorageScreen()) {
                 StoredCountUtils.ViaBridgeOverlayInfo overlay = StoredCountUtils.parseViaBridgeOverlay(stack);
                 if (overlay != null) {
-                    count = overlay.text();
-                    right = overlay.right();
-                    upper = overlay.upper();
-                    hasAutocraft = overlay.hasPlusBadge();
+                    if (count == null && !hasAutocraft) {
+                        count = overlay.text();
+                        right = overlay.right();
+                        upper = overlay.upper();
+                    }
+                    if (!hasAutocraft && overlay.hasPlusBadge()) {
+                        hasAutocraft = true;
+                    }
                 }
             }
 

@@ -27,7 +27,7 @@ public class CustomModelDataTintSourceMixin {
 
     @Inject(method = "calculate", at = @At("HEAD"), cancellable = true)
     private void skyblockm$suppressViaBridgeTerminalOverlay(ItemStack stack, ClientLevel world, LivingEntity user, CallbackInfoReturnable<Integer> cir) {
-        if (this.index == 0 && this.defaultColor == 0xFFFFFF) {
+        if (this.index == 0 && (this.defaultColor & 0xFFFFFF) == 0xFFFFFF) {
             if (StoredCountUtils.shouldSuppressViaBridgeOverlay(stack)) {
                 cir.setReturnValue(ARGB.opaque(this.defaultColor));
             }

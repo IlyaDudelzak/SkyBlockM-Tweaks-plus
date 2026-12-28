@@ -1,6 +1,7 @@
 package despairscent.skyblockm.tweaks.mixin;
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.adblocker.AdBlockerState;
+import despairscent.skyblockm.tweaks.features.renderiteminside.StoredCountUtils;
 
 //? if >=1.21.11 {
 import org.spongepowered.asm.mixin.Final;
@@ -37,8 +38,7 @@ public class FontStorageMixin {
         }
         boolean hideTerminal = CONFIG != null && CONFIG.terminalStackCount != null
                 && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle
-                && "electric_storage".equals(this.stitcher.texturePrefix.getNamespace())
-                && (this.stitcher.texturePrefix.getPath().contains("ascii_row") || this.stitcher.texturePrefix.getPath().contains("background"));
+                && StoredCountUtils.isTerminalCountFont(this.stitcher.texturePrefix);
         boolean hideAd = CONFIG != null && CONFIG.adBlocker != null
                 && CONFIG.adBlocker.enabled
                 && AdBlockerState.isAdFont(this.stitcher.texturePrefix);
@@ -80,8 +80,7 @@ public class FontStorageMixin {
         }
         boolean hideTerminal = CONFIG != null && CONFIG.terminalStackCount != null
                 && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle
-                && "electric_storage".equals(this.name.getNamespace())
-                && (this.name.getPath().contains("ascii_row") || this.name.getPath().contains("background"));
+                && StoredCountUtils.isTerminalCountFont(this.name);
         boolean hideAd = CONFIG != null && CONFIG.adBlocker != null
                 && CONFIG.adBlocker.enabled
                 && AdBlockerState.isAdFont(this.name);
@@ -118,8 +117,7 @@ public class FontStorageMixin {
         }
         boolean hideTerminal = CONFIG != null && CONFIG.terminalStackCount != null
                 && CONFIG.terminalStackCount.enabled && CONFIG.terminalStackCount.cleanTitle
-                && "electric_storage".equals(this.name.getNamespace())
-                && (this.name.getPath().contains("ascii_row") || this.name.getPath().contains("background"));
+                && StoredCountUtils.isTerminalCountFont(this.name);
         boolean hideAd = CONFIG != null && CONFIG.adBlocker != null
                 && CONFIG.adBlocker.enabled
                 && AdBlockerState.isAdFont(this.name);
