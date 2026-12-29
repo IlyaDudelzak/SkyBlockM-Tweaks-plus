@@ -10,12 +10,17 @@ import java.util.Set;
 public class SkyBlockMixinPlugin implements IMixinConfigPlugin {
 
     private static final String IAS_MIXIN_PREFIX = "despairscent.skyblockm.tweaks.mixin.ias.";
+    private static final String LITEMATICA_MIXIN_PREFIX = "despairscent.skyblockm.tweaks.mixin.litematica.";
     private boolean iasSupported = false;
+    private boolean litematicaSupported = false;
 
     @Override
     public void onLoad(String mixinPackage) {
+        ClassLoader cl = SkyBlockMixinPlugin.class.getClassLoader();
         this.iasSupported = FabricLoader.getInstance().isModLoaded("ias")
-                && SkyBlockMixinPlugin.class.getClassLoader().getResource("ru/vidtu/ias/account/Account.class") != null;
+                && cl.getResource("ru/vidtu/ias/account/Account.class") != null;
+        this.litematicaSupported = FabricLoader.getInstance().isModLoaded("litematica")
+                && cl.getResource("fi/dy/masa/litematica/Litematica.class") != null;
     }
 
     @Override
@@ -25,8 +30,13 @@ public class SkyBlockMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName != null && mixinClassName.startsWith(IAS_MIXIN_PREFIX)) {
-            return this.iasSupported;
+        if (mixinClassName != null) {
+            if (mixinClassName.startsWith(IAS_MIXIN_PREFIX)) {
+                return this.iasSupported;
+            }
+            if (mixinClassName.startsWith(LITEMATICA_MIXIN_PREFIX)) {
+                return this.litematicaSupported;
+            }
         }
         return true;
     }

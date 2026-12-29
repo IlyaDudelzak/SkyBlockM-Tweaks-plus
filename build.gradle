@@ -150,6 +150,16 @@ dependencies {
 			exclude(group: "net.fabricmc.fabric-api")
 		}
 	}
+	if (project.hasProperty("litematica_version") && !project.property("litematica_version").toString().isEmpty()) {
+		modCompileOnly("maven.modrinth:litematica:${project.property('litematica_version')}") {
+			exclude(group: "net.fabricmc.fabric-api")
+		}
+	}
+	if (project.hasProperty("malilib_version") && !project.property("malilib_version").toString().isEmpty()) {
+		modCompileOnly("maven.modrinth:malilib:${project.property('malilib_version')}") {
+			exclude(group: "net.fabricmc.fabric-api")
+		}
+	}
 }
 
 remapJar {

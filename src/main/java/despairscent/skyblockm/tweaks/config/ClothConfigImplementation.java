@@ -459,6 +459,44 @@ public class ClothConfigImplementation {
                 .setSaveConsumer(value -> CONFIG.adBlocker.enabled = value)
                 .build());
 
+        gameplayCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration"), CONFIG.litematicaIntegration.enabled)
+                .setTooltip(i18n("config.litematicaIntegration.tooltip"))
+                .setDefaultValue(Config.DEFAULT.litematicaIntegration.enabled)
+                .setSaveConsumer(value -> CONFIG.litematicaIntegration.enabled = value)
+                .build());
+        gameplayCat.addEntry(builder.entryBuilder().startSubCategory(moduleSetupText, Arrays.asList(
+                builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration.materialList"), CONFIG.litematicaIntegration.materialList)
+                        .setTooltip(i18n("config.litematicaIntegration.materialList.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.litematicaIntegration.materialList)
+                        .setSaveConsumer(value -> CONFIG.litematicaIntegration.materialList = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration.pickAndEasyPlace"), CONFIG.litematicaIntegration.pickAndEasyPlace)
+                        .setTooltip(i18n("config.litematicaIntegration.pickAndEasyPlace.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.litematicaIntegration.pickAndEasyPlace)
+                        .setSaveConsumer(value -> CONFIG.litematicaIntegration.pickAndEasyPlace = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration.verifierAndOverlay"), CONFIG.litematicaIntegration.verifierAndOverlay)
+                        .setTooltip(i18n("config.litematicaIntegration.verifierAndOverlay.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.litematicaIntegration.verifierAndOverlay)
+                        .setSaveConsumer(value -> CONFIG.litematicaIntegration.verifierAndOverlay = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration.blockInfoHud"), CONFIG.litematicaIntegration.blockInfoHud)
+                        .setTooltip(i18n("config.litematicaIntegration.blockInfoHud.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.litematicaIntegration.blockInfoHud)
+                        .setSaveConsumer(value -> CONFIG.litematicaIntegration.blockInfoHud = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration.hideBarrierInSchematic"), CONFIG.litematicaIntegration.hideBarrierInSchematic)
+                        .setTooltip(i18n("config.litematicaIntegration.hideBarrierInSchematic.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.litematicaIntegration.hideBarrierInSchematic)
+                        .setSaveConsumer(value -> CONFIG.litematicaIntegration.hideBarrierInSchematic = value)
+                        .build(),
+                builder.entryBuilder().startBooleanToggle(i18n("config.litematicaIntegration.compareFacing"), CONFIG.litematicaIntegration.compareFacing)
+                        .setTooltip(i18n("config.litematicaIntegration.compareFacing.tooltip"))
+                        .setDefaultValue(Config.DEFAULT.litematicaIntegration.compareFacing)
+                        .setSaveConsumer(value -> CONFIG.litematicaIntegration.compareFacing = value)
+                        .build()
+        )).build());
+
         // ==========================================
         // 4. СИСТЕМА И РЕСУРСПАКИ
         // ==========================================

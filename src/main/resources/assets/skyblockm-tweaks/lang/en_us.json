@@ -213,5 +213,19 @@
   "key.skyblockm-tweaks.phantom_quests": "Phantom Slot: Quests Menu",
   "key.skyblockm-tweaks.phantom_home": "Phantom Slot: Home (/i tp)",
   "key.skyblockm-tweaks.phantom_workbench": "Phantom Slot: Portable Workbench",
-  "key.skyblockm-tweaks.phantom_ender_chest": "Phantom Slot: Portable Ender Chest"
+  "key.skyblockm-tweaks.phantom_ender_chest": "Phantom Slot: Portable Ender Chest",
+  "skyblockm-tweaks.config.litematicaIntegration": "Litematica Integration",
+  "skyblockm-tweaks.config.litematicaIntegration.tooltip": "Full SkyBlockM custom block support in Litematica (Material List, Pick Block & Easy Place, Schematic Verifier, 3D Overlay, Block Info HUD, and Schematic Saving)",
+  "skyblockm-tweaks.config.litematicaIntegration.materialList": "Material List",
+  "skyblockm-tweaks.config.litematicaIntegration.materialList.tooltip": "Display real SkyBlockM custom blocks with their models instead of barriers and accurately count matching inventory items",
+  "skyblockm-tweaks.config.litematicaIntegration.pickAndEasyPlace": "Pick Block & Easy Place",
+  "skyblockm-tweaks.config.litematicaIntegration.pickAndEasyPlace.tooltip": "Select and place the exact matching SkyBlockM custom block item on schematic middle-click or Easy Place",
+  "skyblockm-tweaks.config.litematicaIntegration.verifierAndOverlay": "Schematic Verifier & 3D Overlay",
+  "skyblockm-tweaks.config.litematicaIntegration.verifierAndOverlay.tooltip": "Distinguish different custom blocks backed by barriers in Schematic Verifier and 3D mismatch overlay",
+  "skyblockm-tweaks.config.litematicaIntegration.blockInfoHud": "Block Info HUD",
+  "skyblockm-tweaks.config.litematicaIntegration.blockInfoHud.tooltip": "Show real custom block icons, IDs, and mismatch details in Litematica's Block Info overlay instead of minecraft:barrier",
+  "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic": "Hide Barriers in Hologram",
+  "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic.tooltip": "Hide the raw barrier block mesh in schematic holograms when a SkyBlockM ItemDisplay is present at that position",
+  "skyblockm-tweaks.config.litematicaIntegration.compareFacing": "Check Machine Facing",
+  "skyblockm-tweaks.config.litematicaIntegration.compareFacing.tooltip": "Flag directional custom blocks rotated the wrong way as Wrong State"
 }

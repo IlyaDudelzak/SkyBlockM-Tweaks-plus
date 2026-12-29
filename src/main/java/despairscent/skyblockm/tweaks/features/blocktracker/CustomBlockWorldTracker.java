@@ -134,6 +134,7 @@ public final class CustomBlockWorldTracker {
         ENTITY_FINGERPRINTS.clear();
         POSITIONS_BY_CHUNK.clear();
         POSITIONS_BY_BLOCK_ID.clear();
+        despairscent.skyblockm.tweaks.features.litematica.LitematicaCompat.clearCaches();
     }
 
     /**
@@ -208,6 +209,10 @@ public final class CustomBlockWorldTracker {
      */
     public static void onEntityUpdated(Display.ItemDisplay display) {
         if (!despairscent.skyblockm.tweaks.ModUtils.hasEntityId(display)) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.level != null && display.level() != mc.level) {
+            return;
+        }
         if (display.isRemoved()) {
             onEntityRemoved(display.getId());
             return;

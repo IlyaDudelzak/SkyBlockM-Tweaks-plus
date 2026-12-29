@@ -48,7 +48,21 @@
     "ias.AccountListMixin",
     "ias.AddPopupScreenMixin",
     "ias.IASStorageMixin",
-    "ias.OfflineAccountMixin"
+    "ias.OfflineAccountMixin",
+    "litematica.BlockInfoMixin",
+    "litematica.BlockMismatchInfoMixin",
+    "litematica.ChunkRendererSchematicVboMixin",
+    "litematica.EntityUtilsMixin",
+    "litematica.InventoryUtilsMixin",
+    "litematica.LitematicaSchematicMixin",
+    "litematica.MaterialCacheMixin",
+    "litematica.MaterialListUtilsMixin",
+    "litematica.OverlayRendererMixin",
+    "litematica.SchematicVerifierMixin",
+    "litematica.TaskCountBlocksBaseMixin",
+    "litematica.TaskCountBlocksPlacementMixin",
+    "litematica.TaskProcessChunkBaseAccessor",
+    "litematica.WorldRendererSchematicMixin"
   ],
   "injectors": {
     "defaultRequire": 1

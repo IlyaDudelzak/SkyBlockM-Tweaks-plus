@@ -166,6 +166,86 @@ public final class CustomBlockPickHandler {
         return targetIsBarrier && !isCreativeMode(player);
     }
 
+    /**
+     * Finds the best matching inventory slot ({@code 0..35}) for an explicit SkyBlockM custom block state,
+     * reusing the exact strict canonical ID + texture + empty-storage scoring rules.
+     */
+    public static int findBestMatchingSlotForState(
+            Minecraft client,
+            Inventory inventory,
+            CustomBlockState state,
+            String modelId,
+            ItemStack displayStack
+    ) {
+        if (client == null || inventory == null) return -1;
+        String effectiveModelId = modelId != null ? modelId : (state != null ? state.getModelId() : null);
+        if (state == null && effectiveModelId == null && (displayStack == null || displayStack.isEmpty())) {
+            return -1;
+        }
+        PickTarget target = new PickTarget(state, effectiveModelId, displayStack != null ? displayStack : ItemStack.EMPTY);
+        return findBestMatchingInventorySlot(client, inventory, target);
+    }
+
+    /**
+     * Selects or swaps the given player inventory slot ({@code 0..35}) into the active hotbar slot.
+     */
+    public static boolean pickInventorySlot(LocalPlayer player, MultiPlayerGameMode gameMode, int invSlot) {
+        if (player == null || gameMode == null || invSlot < 0 || invSlot >= 36) {
+            return false;
+        }
+        selectInventorySlot(player, gameMode, invSlot);
+        return true;
+    }
+
+    /**
+     * Returns {@code true} if {@code candidate} matches the target SkyBlockM custom block.
+     */
+    public static boolean doesStackMatchBlock(
+            Minecraft client,
+            ItemStack candidate,
+            CustomBlockState targetState,
+            String targetModelId,
+            ItemStack targetDisplayStack
+    ) {
+        if (candidate == null || candidate.isEmpty()) return false;
+        String effectiveModelId = targetModelId != null ? targetModelId : (targetState != null ? targetState.getModelId() : null);
+        PickTarget target = new PickTarget(targetState, effectiveModelId, targetDisplayStack != null ? targetDisplayStack : ItemStack.EMPTY);
+        ResourcePackBlockIndex.ModelTextureInfo targetTex = resolveTargetTextures(client, target);
+        return scoreCandidate(client, candidate, target, targetTex) > 0;
+    }
+
+    /**
+     * Counts the total number of items across the player's inventory (36 main slots + offhand)
+     * that match the given SkyBlockM custom block.
+     */
+    public static int countMatchingInInventory(
+            Minecraft client,
+            Inventory inventory,
+            CustomBlockState targetState,
+            String targetModelId,
+            ItemStack targetDisplayStack
+    ) {
+        if (inventory == null) return 0;
+        String effectiveModelId = targetModelId != null ? targetModelId : (targetState != null ? targetState.getModelId() : null);
+        PickTarget target = new PickTarget(targetState, effectiveModelId, targetDisplayStack != null ? targetDisplayStack : ItemStack.EMPTY);
+        ResourcePackBlockIndex.ModelTextureInfo targetTex = resolveTargetTextures(client, target);
+        int total = 0;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (!stack.isEmpty() && scoreCandidate(client, stack, target, targetTex) > 0) {
+                total += stack.getCount();
+            }
+        }
+        // Also check offhand
+        try {
+            ItemStack offhand = inventory.player != null ? inventory.player.getOffhandItem() : ItemStack.EMPTY;
+            if (!offhand.isEmpty() && scoreCandidate(client, offhand, target, targetTex) > 0) {
+                total += offhand.getCount();
+            }
+        } catch (Throwable ignored) {}
+        return total;
+    }
+
     private static void addRaycastHitTarget(List<PickTarget> out, CustomBlockHitboxManager.RaycastEntityHit rh) {
         if (rh.tracked != null) {
             ItemStack stack = rh.display != null

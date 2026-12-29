@@ -81,6 +81,7 @@ public class Config {
     public WrenchCooldownBypassConfig wrenchCooldownBypass = new WrenchCooldownBypassConfig();
     public PhantomSlotsConfig phantomSlots = new PhantomSlotsConfig();
     public CustomJetpackConfig customJetpack = new CustomJetpackConfig();
+    public LitematicaIntegrationConfig litematicaIntegration = new LitematicaIntegrationConfig();
 
     public boolean firstLaunchServersAdded = false;
 
@@ -416,6 +417,9 @@ public class Config {
                 config.customJetpack = new CustomJetpackConfig();
             } else {
                 config.customJetpack.speed = despairscent.skyblockm.tweaks.features.jetpack.CustomJetpackModule.clampSpeed(config.customJetpack.speed);
+            }
+            if (config.litematicaIntegration == null) {
+                config.litematicaIntegration = new LitematicaIntegrationConfig();
             }
 
             return config;

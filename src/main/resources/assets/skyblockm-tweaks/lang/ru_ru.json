@@ -213,5 +213,19 @@
   "key.skyblockm-tweaks.phantom_quests": "Фантомный слот: Меню квестов",
   "key.skyblockm-tweaks.phantom_home": "Фантомный слот: Домой (/i tp)",
   "key.skyblockm-tweaks.phantom_workbench": "Фантомный слот: Портативный верстак",
-  "key.skyblockm-tweaks.phantom_ender_chest": "Фантомный слот: Портативный эндер-сундук"
+  "key.skyblockm-tweaks.phantom_ender_chest": "Фантомный слот: Портативный эндер-сундук",
+  "skyblockm-tweaks.config.litematicaIntegration": "Интеграция с Litematica",
+  "skyblockm-tweaks.config.litematicaIntegration.tooltip": "Поддержка кастомных блоков SkyBlockM в Litematica (список материалов, Easy Place, выбор блока, проверка схем, 3D-подсветка, Block Info HUD и сохранение)",
+  "skyblockm-tweaks.config.litematicaIntegration.materialList": "Список материалов",
+  "skyblockm-tweaks.config.litematicaIntegration.materialList.tooltip": "Показывать реальные кастомные блоки SkyBlockM с их моделями вместо барьеров и точно считать наличие в инвентаре",
+  "skyblockm-tweaks.config.litematicaIntegration.pickAndEasyPlace": "Выбор блока и Easy Place",
+  "skyblockm-tweaks.config.litematicaIntegration.pickAndEasyPlace.tooltip": "Выбирать и ставить правильный кастомный блок из инвентаря при СКМ по голограмме или использовании Easy Place",
+  "skyblockm-tweaks.config.litematicaIntegration.verifierAndOverlay": "Проверка схем и 3D-оверлей",
+  "skyblockm-tweaks.config.litematicaIntegration.verifierAndOverlay.tooltip": "Различать разные кастомные блоки на барьерах в проверке схематик и цветной 3D-подсветке расхождений",
+  "skyblockm-tweaks.config.litematicaIntegration.blockInfoHud": "Block Info HUD",
+  "skyblockm-tweaks.config.litematicaIntegration.blockInfoHud.tooltip": "Показывать реальную модель и ID кастомного блока в информационном HUD Litematica вместо minecraft:barrier",
+  "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic": "Скрывать барьеры в голограмме",
+  "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic.tooltip": "Не рисовать блок барьера в голограмме схемы, если на его месте есть кастомный ItemDisplay",
+  "skyblockm-tweaks.config.litematicaIntegration.compareFacing": "Проверять поворот механизмов",
+  "skyblockm-tweaks.config.litematicaIntegration.compareFacing.tooltip": "Отмечать как неверное состояние (Wrong State), если кастомный блок повёрнут не в ту сторону"
 }

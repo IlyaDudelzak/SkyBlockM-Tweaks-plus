@@ -52,6 +52,7 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
     @Inject(method = "tick", at = @At("TAIL"))
     private void onTick(CallbackInfo ci) {
         if ((Object) this instanceof Display.ItemDisplay display) {
+            if (!isInClientWorld(display)) return;
             if (!ModUtils.hasEntityId(display)) return;
             CustomBlockWorldTracker.onEntityUpdated(display);
 
@@ -86,6 +87,7 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
             return;
         }
         if ((Object) this instanceof Display.ItemDisplay display) {
+            if (!isInClientWorld(display)) return;
             if (!ModUtils.hasEntityId(display)) return;
             CustomBlockWorldTracker.onEntityUpdated(display);
             despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.invalidatePos(display.blockPosition());
@@ -103,6 +105,10 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
     @Inject(method = "shouldRenderAtSqrDistance(D)Z", at = @At("HEAD"), cancellable = true)
     private void onShouldRender(double distance, CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof Display.ItemDisplay display) {
+            // Never hide Display.ItemDisplay entities belonging to Litematica's WorldSchematic or other preview worlds
+            if (!isInClientWorld(display)) {
+                return;
+            }
             if (WrenchInstantBreakManager.isOptimisticallyRemoved(display.blockPosition())) {
                 cir.setReturnValue(false);
                 return;
@@ -114,5 +120,11 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
                 }
             }
         }
+    }
+
+    @Unique
+    private static boolean isInClientWorld(Display.ItemDisplay display) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        return mc != null && mc.level != null && display.level() == mc.level;
     }
 }

@@ -245,6 +245,7 @@ public final class ResourcePackBlockIndex {
 
     private static volatile Snapshot current = Snapshot.EMPTY;
     private static final ConcurrentHashMap<String, ModelTextureInfo> TEXTURE_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, ModelItemSource> BLOCK_ID_REP_CACHE = new ConcurrentHashMap<>();
 
     private ResourcePackBlockIndex() {
     }
@@ -264,11 +265,13 @@ public final class ResourcePackBlockIndex {
         if (manager == null) {
             current = Snapshot.EMPTY;
             TEXTURE_CACHE.clear();
+            BLOCK_ID_REP_CACHE.clear();
             return;
         }
         long startNs = System.nanoTime();
         BlockModelClassifier.clearCache();
         TEXTURE_CACHE.clear();
+        BLOCK_ID_REP_CACHE.clear();
 
         Map<String, ItemModelTable> itemTables = new HashMap<>();
         Map<String, ModelItemSource> modelToItemSource = new HashMap<>();
@@ -345,6 +348,94 @@ public final class ResourcePackBlockIndex {
         String normalized = BlockModelClassifier.normalizeModelId(rawModelId);
         if (normalized == null) return null;
         return current.modelToItemSource.get(normalized);
+    }
+
+    /**
+     * Resolves an item key (e.g. {@code minecraft:barrier}) and optional CustomModelData float directly
+     * without requiring a live {@link ItemStack} (useful for parsing schematic NBT across MC versions).
+     */
+    public static CustomBlockState resolveItemKeyAndCmd(String itemModelKey, boolean hasCmd, float cmd) {
+        if (itemModelKey == null || itemModelKey.isEmpty()) return null;
+        Snapshot snap = current;
+        if (snap.itemTables.isEmpty()) return null;
+        String key = itemModelKey.indexOf(':') >= 0 ? itemModelKey : ("minecraft:" + itemModelKey);
+        ItemModelTable table = snap.itemTables.get(key);
+        if (table == null) return null;
+        return table.resolveBlockState(hasCmd, hasCmd ? cmd : 0.0f);
+    }
+
+    /**
+     * Synthesizes a clean representative {@link ItemStack} for a canonical SkyBlockM {@code blockId}
+     * (preferring the inventory/GUI model and placeable {@code minecraft:barrier} item when available).
+     */
+    public static ItemStack createRepresentativeStackForBlockId(String canonicalBlockId, ItemStack fallbackStack) {
+        if (canonicalBlockId == null || canonicalBlockId.isEmpty()) {
+            return fallbackStack != null && !fallbackStack.isEmpty() ? fallbackStack.copyWithCount(1) : ItemStack.EMPTY;
+        }
+        ModelItemSource best = findRepresentativeSourceForBlockId(canonicalBlockId);
+        if (best != null) {
+            Item item = resolveRegisteredItem(best.itemKey);
+            if (item != null && item != Items.AIR) {
+                ItemStack stack = new ItemStack(item);
+                if (best.hasCmd) {
+                    applyCustomModelData(stack, best.cmd);
+                }
+                if (item == Items.LEATHER_HORSE_ARMOR) {
+                    int rgb = extractDyeColorRgb(fallbackStack);
+                    applyDyeColorRgb(stack, rgb >= 0 ? rgb : 0xFFFFFF);
+                }
+                return stack;
+            }
+        }
+        return fallbackStack != null && !fallbackStack.isEmpty() ? fallbackStack.copyWithCount(1) : ItemStack.EMPTY;
+    }
+
+    private static ModelItemSource findRepresentativeSourceForBlockId(String canonicalBlockId) {
+        ModelItemSource cached = BLOCK_ID_REP_CACHE.get(canonicalBlockId);
+        if (cached != null) {
+            return cached;
+        }
+        Snapshot snap = current;
+        ModelItemSource best = null;
+        int bestScore = Integer.MIN_VALUE;
+
+        for (Map.Entry<String, ItemModelTable> entry : snap.itemTables.entrySet()) {
+            String itemKey = entry.getKey();
+            ItemModelTable table = entry.getValue();
+            if (table.fallbackBlockState != null && canonicalBlockId.equals(table.fallbackBlockState.getBlockId())) {
+                int score = scoreRepresentativeCandidate(itemKey, table.fallbackBlockState, false);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = new ModelItemSource(itemKey, 0.0f, false);
+                }
+            }
+            for (int i = 0; i < table.blockStates.length; i++) {
+                CustomBlockState st = table.blockStates[i];
+                if (st == null || !canonicalBlockId.equals(st.getBlockId())) continue;
+                int score = scoreRepresentativeCandidate(itemKey, st, true);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = new ModelItemSource(itemKey, table.thresholds[i], true);
+                }
+            }
+        }
+        if (best != null) {
+            BLOCK_ID_REP_CACHE.put(canonicalBlockId, best);
+        }
+        return best;
+    }
+
+    private static int scoreRepresentativeCandidate(String itemKey, CustomBlockState st, boolean hasCmd) {
+        int score = itemSourcePriority(itemKey);
+        if (hasCmd) score += 10;
+        if (st.isInventoryModel()) score += 500;
+        if (!st.isActive()) score += 20;
+        if (st.getConnectionMask() == 0) score += 15;
+        else if (st.getConnectionMask() == (CustomBlockState.BIT_UP | CustomBlockState.BIT_DOWN)) score += 30;
+        if (st.getModelFacing() == null) score += 15;
+        else if (st.getModelFacing() == net.minecraft.core.Direction.NORTH) score += 5;
+        if (st.getKind() != CustomBlockKind.OVERLAY) score += 50;
+        return score;
     }
 
     /**
