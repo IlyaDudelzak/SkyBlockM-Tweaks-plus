@@ -36,6 +36,7 @@ public class ModLoader implements ClientModInitializer {
         InventoryDesyncFixModule.init();
         GameMenuCalculatorButton.init();
         NuclearReactorDetectorModule.init();
+        despairscent.skyblockm.tweaks.features.mainframeterminal.MainframeTerminalModule.init();
         despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.init();
         despairscent.skyblockm.tweaks.features.keybinds.KeyBindingsManager.init();
 
@@ -83,6 +84,11 @@ public class ModLoader implements ClientModInitializer {
             dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_update")
                 .executes(ctx -> {
                     despairscent.skyblockm.tweaks.features.updater.UpdateChecker.openUpdatePromptFromCommand(net.minecraft.client.Minecraft.getInstance());
+                    return 1;
+                }));
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_terminal")
+                .executes(ctx -> {
+                    despairscent.skyblockm.tweaks.features.mainframeterminal.MainframeTerminalModule.openTerminal();
                     return 1;
                 }));
             //?}

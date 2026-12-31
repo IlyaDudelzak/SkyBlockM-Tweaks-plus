@@ -227,5 +227,7 @@
   "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic": "Скрывать барьеры в голограмме",
   "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic.tooltip": "Не рисовать блок барьера в голограмме схемы, если на его месте есть кастомный ItemDisplay",
   "skyblockm-tweaks.config.litematicaIntegration.compareFacing": "Проверять поворот механизмов",
-  "skyblockm-tweaks.config.litematicaIntegration.compareFacing.tooltip": "Отмечать как неверное состояние (Wrong State), если кастомный блок повёрнут не в ту сторону"
+  "skyblockm-tweaks.config.litematicaIntegration.compareFacing.tooltip": "Отмечать как неверное состояние (Wrong State), если кастомный блок повёрнут не в ту сторону",
+  "key.skyblockm-tweaks.mainframe_terminal": "Открыть терминал мейнфрейма",
+  "screen.skyblockm-tweaks.mainframe_terminal.title": "SkyOS — Терминал мейнфрейма"
 }
