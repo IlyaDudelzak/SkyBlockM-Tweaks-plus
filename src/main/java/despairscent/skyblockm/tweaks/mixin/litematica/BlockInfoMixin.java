@@ -29,7 +29,9 @@ public abstract class BlockInfoMixin {
     @Shadow @Final @Mutable private ItemStack stack;
     //? if >=1.21 {
     @Shadow @Final @Mutable private String blockRegistryName;
-    //?}
+    //?} else {
+    /*@Shadow @Final @Mutable private String blockRegistryname;
+    *///?}
     @Shadow @Final @Mutable private String stackName;
     @Shadow @Final @Mutable private List<String> props;
     @Shadow @Final @Mutable private int totalWidth;
@@ -55,7 +57,9 @@ public abstract class BlockInfoMixin {
         this.stackName = primaryInfo.displayName;
         //? if >=1.21 {
         this.blockRegistryName = primaryInfo.blockId;
-        //?}
+        //?} else {
+        /*this.blockRegistryname = primaryInfo.blockId;
+        *///?}
 
         List<String> newProps = new ArrayList<>(primaryInfo.properties);
         // If both schematic and world are BARRIER at this pos, surface any SkyBlockM custom mismatch right on the card!
@@ -75,7 +79,9 @@ public abstract class BlockInfoMixin {
                     this.stackName = schemInfo.displayName;
                     //? if >=1.21 {
                     this.blockRegistryName = schemInfo.blockId;
-                    //?}
+                    //?} else {
+                    /*this.blockRegistryname = schemInfo.blockId;
+                    *///?}
                 }
                 newProps.clear();
                 newProps.add(cmp == LitematicaSkyBlockBridge.ComparisonResult.WRONG_BLOCK
@@ -97,7 +103,9 @@ public abstract class BlockInfoMixin {
         int w = StringUtils.getStringWidth(this.stackName) + 20;
         //? if >=1.21 {
         w = Math.max(w, StringUtils.getStringWidth(this.blockRegistryName));
-        //?}
+        //?} else {
+        /*w = Math.max(w, StringUtils.getStringWidth(this.blockRegistryname));
+        *///?}
         w = Math.max(w, StringUtils.getStringWidth(this.title));
         for (String line : this.props) {
             w = Math.max(w, StringUtils.getStringWidth(line));
