@@ -139,7 +139,38 @@ public class MainframeTerminalScreen extends Screen {
         }
     }
 
+    //? if >=1.21.11 {
     @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int keyCode = event.key();
+        if (keyCode == InputConstants.KEY_ESCAPE) {
+            this.onClose();
+            return true;
+        }
+
+        if (this.inputBox != null && this.inputBox.isFocused()) {
+            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+                String text = this.inputBox.getValue();
+                this.inputBox.setValue("");
+                sendTerminalCommand(text);
+                return true;
+            }
+
+            if (keyCode == InputConstants.KEY_UP) {
+                navigateHistory(-1);
+                return true;
+            }
+
+            if (keyCode == InputConstants.KEY_DOWN) {
+                navigateHistory(1);
+                return true;
+            }
+        }
+
+        return super.keyPressed(event);
+    }
+    //?} else {
+    /*@Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == InputConstants.KEY_ESCAPE) {
             this.onClose();
@@ -167,6 +198,7 @@ public class MainframeTerminalScreen extends Screen {
 
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
+    *///?}
 
     private void navigateHistory(int direction) {
         if (COMMAND_HISTORY.isEmpty() || this.inputBox == null) return;
@@ -179,7 +211,11 @@ public class MainframeTerminalScreen extends Screen {
                 historyIndex--;
             }
             this.inputBox.setValue(COMMAND_HISTORY.get(historyIndex));
+            //? if >=1.20.4 {
             this.inputBox.moveCursorToEnd(false);
+            //?} else {
+            /*this.inputBox.moveCursorToEnd();
+            *///?}
         } else {
             if (historyIndex == -1) return;
             if (historyIndex < COMMAND_HISTORY.size() - 1) {
@@ -189,10 +225,15 @@ public class MainframeTerminalScreen extends Screen {
                 historyIndex = -1;
                 this.inputBox.setValue(draftInput);
             }
+            //? if >=1.20.4 {
             this.inputBox.moveCursorToEnd(false);
+            //?} else {
+            /*this.inputBox.moveCursorToEnd();
+            *///?}
         }
     }
 
+    //? if >=1.20.4 {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (scrollY > 0) {
@@ -202,6 +243,17 @@ public class MainframeTerminalScreen extends Screen {
         }
         return true;
     }
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+        if (scrollY > 0) {
+            scrollOffset += 2;
+        } else if (scrollY < 0) {
+            scrollOffset = Math.max(0, scrollOffset - 2);
+        }
+        return true;
+    }
+    *///?}
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
