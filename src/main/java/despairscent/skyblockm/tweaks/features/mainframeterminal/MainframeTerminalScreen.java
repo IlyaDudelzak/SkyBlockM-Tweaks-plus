@@ -2,7 +2,11 @@ package despairscent.skyblockm.tweaks.features.mainframeterminal;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
+//? if >=26.1 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+//?}
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -255,8 +259,23 @@ public class MainframeTerminalScreen extends Screen {
     }
     *///?}
 
+    //? if >=26.1 {
+    /*@Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        renderTerminal(graphics);
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void renderTerminal(GuiGraphicsExtractor graphics) {
+    *///?} else {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderTerminal(graphics);
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void renderTerminal(GuiGraphics graphics) {
+    //?}
         // Dark full-screen terminal backdrop
         graphics.fill(termLeft, termTop, termRight, termBottom, 0xEE0A0E12);
 
@@ -269,7 +288,7 @@ public class MainframeTerminalScreen extends Screen {
 
         // Header bar
         graphics.fill(termLeft + 1, termTop + 1, termRight - 1, termTop + 26, 0xFF111820);
-        graphics.drawString(this.font, this.title, termLeft + 10, termTop + 9, 0xFF55FF55, false);
+        drawText(graphics, this.title, termLeft + 10, termTop + 9, 0xFF55FF55);
 
         // Input bar separator
         int inputBarTop = termBottom - 32;
@@ -277,7 +296,7 @@ public class MainframeTerminalScreen extends Screen {
         graphics.fill(termLeft + 1, inputBarTop + 1, termRight - 1, termBottom - 1, 0xFF0E141B);
 
         // Prompt
-        graphics.drawString(this.font, "/home>", termLeft + 8, termBottom - 22, 0xFF55FFFF, false);
+        drawText(graphics, "/home>", termLeft + 8, termBottom - 22, 0xFF55FFFF);
 
         // Log area
         int logTop = termTop + 52;
@@ -307,12 +326,36 @@ public class MainframeTerminalScreen extends Screen {
 
         int y = logTop;
         for (int i = startIndex; i < endIndex; i++) {
-            graphics.drawString(this.font, wrappedLines.get(i), termLeft + 10, y, lineColors.get(i), false);
+            drawText(graphics, wrappedLines.get(i), termLeft + 10, y, lineColors.get(i));
             y += lineHeight;
         }
-
-        super.render(graphics, mouseX, mouseY, partialTick);
     }
+
+    //? if >=26.1 {
+    /*private void drawText(GuiGraphicsExtractor graphics, Component text, int x, int y, int color) {
+        graphics.text(this.font, text, x, y, color, false);
+    }
+
+    private void drawText(GuiGraphicsExtractor graphics, String text, int x, int y, int color) {
+        graphics.text(this.font, text, x, y, color, false);
+    }
+
+    private void drawText(GuiGraphicsExtractor graphics, FormattedCharSequence text, int x, int y, int color) {
+        graphics.text(this.font, text, x, y, color, false);
+    }
+    *///?} else {
+    private void drawText(GuiGraphics graphics, Component text, int x, int y, int color) {
+        graphics.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void drawText(GuiGraphics graphics, String text, int x, int y, int color) {
+        graphics.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void drawText(GuiGraphics graphics, FormattedCharSequence text, int x, int y, int color) {
+        graphics.drawString(this.font, text, x, y, color, false);
+    }
+    //?}
 
     @Override
     public boolean isPauseScreen() {
