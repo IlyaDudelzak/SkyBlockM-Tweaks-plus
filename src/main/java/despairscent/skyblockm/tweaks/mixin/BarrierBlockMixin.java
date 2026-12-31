@@ -46,7 +46,9 @@ public class BarrierBlockMixin {
             return;
         }
 
-        VoxelShape customShape = CustomBlockHitboxManager.getOutlineShape(clientLevel, pos);
+        VoxelShape customShape = isCollision
+                ? CustomBlockHitboxManager.getCollisionShape(clientLevel, pos)
+                : CustomBlockHitboxManager.getOutlineShape(clientLevel, pos);
         if (customShape != null && !customShape.isEmpty()) {
             cir.setReturnValue(customShape);
         }

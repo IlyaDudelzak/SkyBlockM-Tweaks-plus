@@ -89,6 +89,7 @@ public final class CustomBlockHitboxManager {
     private static final List<AABB> FULL_CUBE_LOCAL = Collections.singletonList(
             new AABB(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5)
     );
+    private static final AABB UNIT_BLOCK_LOCAL = new AABB(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
     private static final VoxelShape NO_SHAPE_SENTINEL = Shapes.empty();
 
     private static final ConcurrentHashMap<String, List<AABB>> MODEL_BOXES_CACHE = new ConcurrentHashMap<>();
@@ -227,24 +228,54 @@ public final class CustomBlockHitboxManager {
     /**
      * Returns the cached combined {@link VoxelShape} for a custom block at {@code pos}, or {@code null}
      * if no non-overlay {@link Display.ItemDisplay} is present at {@code pos} (meaning vanilla barrier shape applies).
+     * <p>
+     * Includes interactive pipe connection preview indicators ({@code pipes:preview} and stained-glass
+     * {@link Display.BlockDisplay} indicators) so wrench clicks on unconnected pipe sides work reliably
+     * even when another pipe sits behind the indicator.
      */
     public static VoxelShape getOutlineShape(ClientLevel level, BlockPos pos) {
         if (level == null || pos == null) return null;
         BlockPos key = pos.immutable();
-        VoxelShape cached = SHAPE_CACHE.get(key);
-        if (cached != null) {
-            return cached;
-        }
-
-        boolean[] cacheable = new boolean[]{true};
-        VoxelShape computed = computeBlockVoxelShape(level, key, cacheable);
-        if (computed != null && !computed.isEmpty() && cacheable[0]) {
-            if (SHAPE_CACHE.size() >= MAX_SHAPE_CACHE_SIZE) {
-                SHAPE_CACHE.clear();
+        VoxelShape baseShape = SHAPE_CACHE.get(key);
+        if (baseShape == null) {
+            boolean[] cacheable = new boolean[]{true};
+            baseShape = computeBlockVoxelShape(level, key, cacheable, true);
+            if (baseShape != null && !baseShape.isEmpty() && cacheable[0]) {
+                if (SHAPE_CACHE.size() >= MAX_SHAPE_CACHE_SIZE) {
+                    SHAPE_CACHE.clear();
+                }
+                SHAPE_CACHE.put(key, baseShape);
             }
-            SHAPE_CACHE.put(key, computed);
         }
-        return computed;
+        if (baseShape == null || baseShape.isEmpty()) {
+            return baseShape;
+        }
+        // If this block is a pipe, also merge any live dynamic stained-glass BlockDisplay/ItemDisplay
+        // connection indicators (uncached so they disappear immediately when the server removes them).
+        if (isPipeBlockAt(key)) {
+            VoxelShape extra = computeLivePipeIndicatorShape(level, key);
+            if (extra != null && !extra.isEmpty()) {
+                return Shapes.or(baseShape, extra);
+            }
+        }
+        return baseShape;
+    }
+
+    /**
+     * Returns the collision {@link VoxelShape} for a custom block at {@code pos}, excluding temporary
+     * pipe wrench connection previews so player movement never snags on preview indicators.
+     */
+    public static VoxelShape getCollisionShape(ClientLevel level, BlockPos pos) {
+        if (level == null || pos == null) return null;
+        BlockPos key = pos.immutable();
+        if (!hasTrackedPipePreviewAt(key)) {
+            VoxelShape cached = SHAPE_CACHE.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        boolean[] cacheable = new boolean[]{true};
+        return computeBlockVoxelShape(level, key, cacheable, false);
     }
 
     /**
@@ -421,7 +452,148 @@ public final class CustomBlockHitboxManager {
 
     // ==================== Internal Geometry Computation ====================
 
-    private static VoxelShape computeBlockVoxelShape(ClientLevel level, BlockPos pos, boolean[] cacheable) {
+    private static boolean isInteractivePipePreview(TrackedCustomBlock tracked) {
+        return tracked != null && isInteractivePipePreview(tracked.getState());
+    }
+
+    private static boolean isInteractivePipePreview(CustomBlockState state) {
+        if (state == null) return false;
+        if ("pipes:preview".equals(state.getBlockId())) {
+            return true;
+        }
+        String modelId = state.getModelId();
+        return modelId != null && modelId.startsWith("pipes:block/preview/");
+    }
+
+    private static boolean isPipeBlockAt(BlockPos pos) {
+        List<TrackedCustomBlock> trackedList = CustomBlockWorldTracker.getBlocksAt(pos);
+        for (TrackedCustomBlock b : trackedList) {
+            if (b.getKind() == CustomBlockKind.CONDUIT && "pipes".equals(b.getState().getNamespace())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasTrackedPipePreviewAt(BlockPos pos) {
+        List<TrackedCustomBlock> trackedList = CustomBlockWorldTracker.getBlocksAt(pos);
+        for (TrackedCustomBlock b : trackedList) {
+            if (isInteractivePipePreview(b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Collects live {@link Display.BlockDisplay} or vanilla stained-glass {@link Display.ItemDisplay}
+     * pipe connection indicators whose transformed center lies inside {@code pos}.
+     */
+    private static VoxelShape computeLivePipeIndicatorShape(ClientLevel level, BlockPos pos) {
+        List<Display> displays;
+        try {
+            displays = level.getEntitiesOfClass(
+                    Display.class,
+                    new AABB(pos).inflate(0.35),
+                    e -> e != null && !e.isRemoved()
+            );
+        } catch (Throwable ignored) {
+            return null;
+        }
+        if (displays.isEmpty()) {
+            return null;
+        }
+
+        int bx = pos.getX();
+        int by = pos.getY();
+        int bz = pos.getZ();
+        List<AABB> localBoxes = new ArrayList<>();
+
+        for (Display display : displays) {
+            if (display instanceof Display.BlockDisplay blockDisplay) {
+                var brs = blockDisplay.blockRenderState();
+                if (brs != null && !isStainedGlassBlock(brs.blockState())) {
+                    continue;
+                }
+                Matrix4f m = buildBlockDisplayMatrix(blockDisplay, blockDisplay.getYRot(), blockDisplay.getXRot());
+                AABB wb = transformBox(UNIT_BLOCK_LOCAL, m, blockDisplay.getX(), blockDisplay.getY(), blockDisplay.getZ());
+                if (wb != null && isBoxCenterInsideBlock(wb, bx, by, bz)) {
+                    collectClampedLocalBoxes(pos, Collections.singletonList(wb), localBoxes);
+                }
+            } else if (display instanceof Display.ItemDisplay itemDisplay) {
+                ItemStack stack = CustomBlockWorldTracker.extractSyncedItemStack(itemDisplay);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                if (isStainedGlassItem(stack)) {
+                    Matrix4f m = buildDisplayMatrix(itemDisplay, itemDisplay.getYRot(), itemDisplay.getXRot());
+                    AABB wb = transformBox(FULL_CUBE_LOCAL.get(0), m, itemDisplay.getX(), itemDisplay.getY(), itemDisplay.getZ());
+                    if (wb != null && isBoxCenterInsideBlock(wb, bx, by, bz)) {
+                        collectClampedLocalBoxes(pos, Collections.singletonList(wb), localBoxes);
+                    }
+                } else {
+                    CustomBlockState st = ResourcePackBlockIndex.resolveItemStack(stack);
+                    if (isInteractivePipePreview(st)) {
+                        CustomBlockWorldTracker.onEntityUpdated(itemDisplay);
+                        collectClampedLocalBoxes(pos, getEntityWorldBoxes(itemDisplay, null), localBoxes);
+                    }
+                }
+            }
+        }
+
+        if (localBoxes.isEmpty()) {
+            return null;
+        }
+        VoxelShape combined = Shapes.empty();
+        for (AABB b : localBoxes) {
+            combined = Shapes.or(combined, Shapes.box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ));
+        }
+        return combined.isEmpty() ? null : combined;
+    }
+
+    private static boolean isBoxCenterInsideBlock(AABB box, int bx, int by, int bz) {
+        double cx = (box.minX + box.maxX) * 0.5;
+        double cy = (box.minY + box.maxY) * 0.5;
+        double cz = (box.minZ + box.maxZ) * 0.5;
+        return cx >= bx && cx < bx + 1.0 && cy >= by && cy < by + 1.0 && cz >= bz && cz < bz + 1.0;
+    }
+
+    private static boolean isStainedGlassBlock(net.minecraft.world.level.block.state.BlockState state) {
+        if (state == null) return false;
+        String path = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return path.endsWith("_stained_glass") || path.endsWith("_stained_glass_pane") || "glass".equals(path);
+    }
+
+    private static boolean isStainedGlassItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+        return path.endsWith("_stained_glass") || path.endsWith("_stained_glass_pane") || "glass".equals(path);
+    }
+
+    private static Matrix4f buildBlockDisplayMatrix(Display.BlockDisplay display, float yaw, float pitch) {
+        Matrix4f m = new Matrix4f();
+        Quaternionf rot = new Quaternionf().rotationYXZ(
+                (float) Math.toRadians(-yaw),
+                (float) Math.toRadians(pitch),
+                0.0f
+        );
+        m.rotate(rot);
+        if (display != null) {
+            try {
+                var renderState = display.renderState();
+                if (renderState != null) {
+                    org.joml.Matrix4fc affineMat = renderState.transformation().get(1.0f).getMatrix();
+                    if (affineMat != null) {
+                        m.mul(affineMat);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return m;
+    }
+
+    private static VoxelShape computeBlockVoxelShape(ClientLevel level, BlockPos pos, boolean[] cacheable, boolean includePipePreview) {
         List<AABB> clampedLocalBoxes = new ArrayList<>();
         Set<Integer> seenEntityIds = new HashSet<>();
 
@@ -437,7 +609,11 @@ public final class CustomBlockHitboxManager {
 
         List<TrackedCustomBlock> trackedList = CustomBlockWorldTracker.getBlocksAt(pos);
         for (TrackedCustomBlock tracked : trackedList) {
-            if (tracked.getKind() == CustomBlockKind.OVERLAY) continue;
+            if (tracked.getKind() == CustomBlockKind.OVERLAY) {
+                if (!includePipePreview || !isInteractivePipePreview(tracked)) {
+                    continue;
+                }
+            }
             if (tracked.getSource() != TrackedCustomBlock.Source.ITEM_DISPLAY) continue;
             int eid = tracked.getEntityId();
             seenEntityIds.add(eid);
@@ -462,7 +638,12 @@ public final class CustomBlockHitboxManager {
         if (seenEntityIds.isEmpty()) {
             for (Display.ItemDisplay d : findLiveDisplaysAt(level, pos)) {
                 CustomBlockWorldTracker.onEntityUpdated(d);
-                if (isOverlayDisplay(d)) continue;
+                if (isOverlayDisplay(d)) {
+                    ItemStack stack = CustomBlockWorldTracker.extractSyncedItemStack(d);
+                    if (!includePipePreview || !isInteractivePipePreview(ResourcePackBlockIndex.resolveItemStack(stack))) {
+                        continue;
+                    }
+                }
                 if (d.renderState() == null) {
                     cacheable[0] = false;
                 }

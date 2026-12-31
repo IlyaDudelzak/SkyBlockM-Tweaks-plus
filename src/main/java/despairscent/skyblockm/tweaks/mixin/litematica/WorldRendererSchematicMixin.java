@@ -1,20 +1,21 @@
 package despairscent.skyblockm.tweaks.mixin.litematica;
 
+import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.litematica.LitematicaCompat;
-import despairscent.skyblockm.tweaks.features.litematica.LitematicaSkyBlockBridge;
 import fi.dy.masa.litematica.render.schematic.WorldRendererSchematic;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Hides the raw {@link Blocks#BARRIER} block mesh inside Litematica's schematic hologram
- * when a SkyBlockM {@code Display.ItemDisplay} represents a custom block at that position
- * (while keeping Litematica's colored mismatch overlay box and the crisp ItemDisplay hologram intact).
+ * Prevents {@link WorldRendererSchematic#renderBlock} from rendering a missing-texture cube
+ * for {@link Blocks#BARRIER} when {@code BarrierBlockRenderTypeMixin} switches barriers to
+ * {@code RenderShape.MODEL} for client-world item display baking.
  */
 @Mixin(value = WorldRendererSchematic.class, remap = false)
 public abstract class WorldRendererSchematicMixin {
@@ -30,10 +31,7 @@ public abstract class WorldRendererSchematicMixin {
             fi.dy.masa.litematica.render.schematic.IBlockOutputSchematic output,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (LitematicaCompat.isHideBarrierInSchematicEnabled()
-                && state != null
-                && state.is(Blocks.BARRIER)
-                && LitematicaSkyBlockBridge.hasSchematicCustomBlockAt(LitematicaSkyBlockBridge.getSchematicWorld(), pos)) {
+        if (state != null && state.is(Blocks.BARRIER) && skyblockm$shouldHideBarrierBlock()) {
             cir.setReturnValue(false);
         }
     }
@@ -47,12 +45,19 @@ public abstract class WorldRendererSchematicMixin {
             com.mojang.blaze3d.vertex.BufferBuilder bufferBuilderIn,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (LitematicaCompat.isHideBarrierInSchematicEnabled()
-                && state != null
-                && state.is(Blocks.BARRIER)
-                && LitematicaSkyBlockBridge.hasSchematicCustomBlockAt(LitematicaSkyBlockBridge.getSchematicWorld(), pos)) {
+        if (state != null && state.is(Blocks.BARRIER) && skyblockm$shouldHideBarrierBlock()) {
             cir.setReturnValue(false);
         }
     }
     //?}
+
+    @Unique
+    private static boolean skyblockm$shouldHideBarrierBlock() {
+        if (LitematicaCompat.isHideBarrierInSchematicEnabled()) {
+            return true;
+        }
+        return ModUtils.CONFIG != null
+                && ModUtils.CONFIG.itemDisplayBaking != null
+                && ModUtils.CONFIG.itemDisplayBaking.enabled;
+    }
 }

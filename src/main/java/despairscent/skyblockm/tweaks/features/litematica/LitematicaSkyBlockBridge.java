@@ -188,11 +188,13 @@ public final class LitematicaSkyBlockBridge {
     private static final class ChunkCacheEntry {
         final long timestampMs;
         final int worldIdentity;
+        final int worldEntityCount;
         final Map<BlockPos, List<SchematicCustomBlock>> byPos;
 
-        ChunkCacheEntry(long timestampMs, int worldIdentity, Map<BlockPos, List<SchematicCustomBlock>> byPos) {
+        ChunkCacheEntry(long timestampMs, int worldIdentity, int worldEntityCount, Map<BlockPos, List<SchematicCustomBlock>> byPos) {
             this.timestampMs = timestampMs;
             this.worldIdentity = worldIdentity;
+            this.worldEntityCount = worldEntityCount;
             this.byPos = byPos;
         }
     }
@@ -202,6 +204,7 @@ public final class LitematicaSkyBlockBridge {
             .thenComparing(b -> b.blockId != null ? b.blockId : "");
 
     private static final long CHUNK_CACHE_TTL_MS = 350L;
+    private static final long EMPTY_CHUNK_CACHE_TTL_MS = 50L;
     private static final int MAX_CHUNK_CACHE_SIZE = 512;
 
     private static final ConcurrentHashMap<Long, ChunkCacheEntry> SCHEMATIC_CHUNK_CACHE = new ConcurrentHashMap<>();
@@ -246,11 +249,15 @@ public final class LitematicaSkyBlockBridge {
         long chunkKey = packChunkKey(cx, cz);
         long now = System.currentTimeMillis();
         int worldId = System.identityHashCode(worldSchematic);
+        int entityCount = worldSchematic.getRegularEntityCount();
 
         ChunkCacheEntry cached = SCHEMATIC_CHUNK_CACHE.get(chunkKey);
-        if (cached != null && cached.worldIdentity == worldId && (now - cached.timestampMs) <= CHUNK_CACHE_TTL_MS) {
-            List<SchematicCustomBlock> list = cached.byPos.get(pos);
-            return list != null ? list : Collections.emptyList();
+        if (cached != null && cached.worldIdentity == worldId && cached.worldEntityCount == entityCount) {
+            long ttl = cached.byPos.isEmpty() ? EMPTY_CHUNK_CACHE_TTL_MS : CHUNK_CACHE_TTL_MS;
+            if ((now - cached.timestampMs) <= ttl) {
+                List<SchematicCustomBlock> list = cached.byPos.get(pos);
+                return list != null ? list : Collections.emptyList();
+            }
         }
 
         if (SCHEMATIC_CHUNK_CACHE.size() > MAX_CHUNK_CACHE_SIZE) {
@@ -258,7 +265,7 @@ public final class LitematicaSkyBlockBridge {
         }
 
         Map<BlockPos, List<SchematicCustomBlock>> map = scanSchematicChunk(worldSchematic, cx, cz);
-        SCHEMATIC_CHUNK_CACHE.put(chunkKey, new ChunkCacheEntry(now, worldId, map));
+        SCHEMATIC_CHUNK_CACHE.put(chunkKey, new ChunkCacheEntry(now, worldId, entityCount, map));
         List<SchematicCustomBlock> list = map.get(pos);
         return list != null ? list : Collections.emptyList();
     }
@@ -273,37 +280,27 @@ public final class LitematicaSkyBlockBridge {
     }
 
     private static Map<BlockPos, List<SchematicCustomBlock>> scanSchematicChunk(WorldSchematic world, int cx, int cz) {
-        int minX = cx << 4;
-        int minZ = cz << 4;
-        int minY = getMinBuildHeight(world);
-        int maxY = getMaxBuildHeight(world);
-        AABB chunkBox = new AABB(minX - 0.25, minY - 0.5, minZ - 0.25, minX + 16.25, maxY + 0.5, minZ + 16.25);
-
-        List<Display.ItemDisplay> displays;
-        try {
-            displays = world.getEntitiesOfClass(
-                    Display.ItemDisplay.class,
-                    chunkBox,
-                    e -> e != null && !e.isRemoved()
-            );
-        } catch (Throwable ignored) {
-            return Collections.emptyMap();
-        }
-
+        List<Display.ItemDisplay> displays = collectSchematicChunkItemDisplays(world, cx, cz);
         if (displays.isEmpty()) {
             return Collections.emptyMap();
         }
 
         Map<BlockPos, List<SchematicCustomBlock>> map = new HashMap<>();
         for (Display.ItemDisplay display : displays) {
-            if (CustomBlockHitboxManager.isOverlayDisplay(display)) continue;
+            if (display == null || display.isRemoved()) continue;
             ItemStack stack = CustomBlockWorldTracker.extractSyncedItemStack(display);
             if (stack.isEmpty()) continue;
 
             CustomBlockState state = ResourcePackBlockIndex.resolveItemStack(stack);
             if (state == null || state.getKind() == CustomBlockKind.OVERLAY) continue;
 
-            BlockPos bpos = display.blockPosition().immutable();
+            BlockPos bpos = BlockPos.containing(display.getX(), display.getY() + 1.0e-4, display.getZ());
+            if (!world.getBlockState(bpos).is(Blocks.BARRIER)) {
+                BlockPos rawPos = display.blockPosition().immutable();
+                if (world.getBlockState(rawPos).is(Blocks.BARRIER)) {
+                    bpos = rawPos;
+                }
+            }
             if ((bpos.getX() >> 4) != cx || (bpos.getZ() >> 4) != cz) continue;
 
             SchematicCustomBlock entry = new SchematicCustomBlock(
@@ -324,6 +321,37 @@ public final class LitematicaSkyBlockBridge {
             }
         }
         return map;
+    }
+
+    private static List<Display.ItemDisplay> collectSchematicChunkItemDisplays(WorldSchematic world, int cx, int cz) {
+        List<Display.ItemDisplay> result = new ArrayList<>();
+        try {
+            //? if >=1.21.11 {
+            var entities = world.getEntitiesByChunk(cx, cz, e -> e instanceof Display.ItemDisplay && !e.isRemoved());
+            if (entities != null) {
+                for (var entity : entities) {
+                    if (entity instanceof Display.ItemDisplay display) {
+                        result.add(display);
+                    }
+                }
+            }
+            //?} else {
+            /*var chunk = world.getChunk(cx, cz);
+            if (chunk != null) {
+                var entities = chunk.getEntityList();
+                if (entities != null) {
+                    for (var entity : entities) {
+                        if (entity instanceof Display.ItemDisplay display && !display.isRemoved()) {
+                            result.add(display);
+                        }
+                    }
+                }
+            }
+            *///?}
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+        return result;
     }
 
     // ==================== Comparison (Schematic vs World) ====================
