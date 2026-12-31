@@ -190,6 +190,8 @@ public final class ResourcePackBlockIndex {
         final Map<String, ModelItemSource> modelToItemSource;
         final Map<String, List<BlockStateVariantRule>> blockStateRules;
         final Set<String> overriddenVanillaBlocks;
+        final Map<String, Set<String>> multiblockPartsByRoot;
+        final Map<String, String> blockIdToPreferredModel;
         final int totalMappedModels;
         final int uniqueBlockTypes;
         final long reloadDurationMs;
@@ -199,6 +201,8 @@ public final class ResourcePackBlockIndex {
                 Collections.emptyMap(),
                 Collections.emptyMap(),
                 Collections.emptySet(),
+                Collections.emptyMap(),
+                Collections.emptyMap(),
                 0,
                 0,
                 0L
@@ -209,6 +213,8 @@ public final class ResourcePackBlockIndex {
                 Map<String, ModelItemSource> modelToItemSource,
                 Map<String, List<BlockStateVariantRule>> blockStateRules,
                 Set<String> overriddenVanillaBlocks,
+                Map<String, Set<String>> multiblockPartsByRoot,
+                Map<String, String> blockIdToPreferredModel,
                 int totalMappedModels,
                 int uniqueBlockTypes,
                 long reloadDurationMs
@@ -217,6 +223,8 @@ public final class ResourcePackBlockIndex {
             this.modelToItemSource = modelToItemSource;
             this.blockStateRules = blockStateRules;
             this.overriddenVanillaBlocks = overriddenVanillaBlocks;
+            this.multiblockPartsByRoot = multiblockPartsByRoot;
+            this.blockIdToPreferredModel = blockIdToPreferredModel;
             this.totalMappedModels = totalMappedModels;
             this.uniqueBlockTypes = uniqueBlockTypes;
             this.reloadDurationMs = reloadDurationMs;
@@ -246,6 +254,11 @@ public final class ResourcePackBlockIndex {
     private static volatile Snapshot current = Snapshot.EMPTY;
     private static final ConcurrentHashMap<String, ModelTextureInfo> TEXTURE_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, ModelItemSource> BLOCK_ID_REP_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, CustomBlockState> MULTIBLOCK_PART_STATE_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, CustomBlockState> SHARED_PORT_REMAP_CACHE = new ConcurrentHashMap<>();
+    private static final CustomBlockState NO_REMAP_SENTINEL = new CustomBlockState(
+            "__none__", "__none__", "__none__", "__none__", CustomBlockKind.OVERLAY, null, -1
+    );
 
     private ResourcePackBlockIndex() {
     }
@@ -266,12 +279,16 @@ public final class ResourcePackBlockIndex {
             current = Snapshot.EMPTY;
             TEXTURE_CACHE.clear();
             BLOCK_ID_REP_CACHE.clear();
+            MULTIBLOCK_PART_STATE_CACHE.clear();
+            SHARED_PORT_REMAP_CACHE.clear();
             return;
         }
         long startNs = System.nanoTime();
         BlockModelClassifier.clearCache();
         TEXTURE_CACHE.clear();
         BLOCK_ID_REP_CACHE.clear();
+        MULTIBLOCK_PART_STATE_CACHE.clear();
+        SHARED_PORT_REMAP_CACHE.clear();
 
         Map<String, ItemModelTable> itemTables = new HashMap<>();
         Map<String, ModelItemSource> modelToItemSource = new HashMap<>();
@@ -288,12 +305,30 @@ public final class ResourcePackBlockIndex {
         Set<String> overriddenVanillaBlocks = new HashSet<>();
         loadBlockStateOverrides(manager, blockStateRules, overriddenVanillaBlocks, uniqueBlockIds, mappedModelCount);
 
+        Map<String, Set<String>> multiblockPartsByRoot = new HashMap<>();
+        Map<String, String> blockIdToPreferredModel = new HashMap<>();
+        Map<String, Integer> blockIdModelScore = new HashMap<>();
+        for (Map.Entry<String, ItemModelTable> e : itemTables.entrySet()) {
+            String itemKey = e.getKey();
+            ItemModelTable table = e.getValue();
+            indexStateForMultiblockMetadata(itemKey, table.fallbackBlockState, false, multiblockPartsByRoot, blockIdToPreferredModel, blockIdModelScore);
+            for (CustomBlockState st : table.blockStates) {
+                indexStateForMultiblockMetadata(itemKey, st, true, multiblockPartsByRoot, blockIdToPreferredModel, blockIdModelScore);
+            }
+        }
+        Map<String, Set<String>> frozenMbParts = new HashMap<>(multiblockPartsByRoot.size());
+        for (Map.Entry<String, Set<String>> e : multiblockPartsByRoot.entrySet()) {
+            frozenMbParts.put(e.getKey(), Collections.unmodifiableSet(e.getValue()));
+        }
+
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
         current = new Snapshot(
                 Collections.unmodifiableMap(itemTables),
                 Collections.unmodifiableMap(modelToItemSource),
                 Collections.unmodifiableMap(blockStateRules),
                 Collections.unmodifiableSet(overriddenVanillaBlocks),
+                Collections.unmodifiableMap(frozenMbParts),
+                Collections.unmodifiableMap(blockIdToPreferredModel),
                 mappedModelCount[0],
                 uniqueBlockIds.size(),
                 elapsedMs
@@ -429,6 +464,8 @@ public final class ResourcePackBlockIndex {
         int score = itemSourcePriority(itemKey);
         if (hasCmd) score += 10;
         if (st.isInventoryModel()) score += 500;
+        if (!st.isCompleted() && !st.getBoolean("formed")) score += 250;
+        if ("single".equals(st.getProperty("variant"))) score += 100;
         if (!st.isActive()) score += 20;
         if (st.getConnectionMask() == 0) score += 15;
         else if (st.getConnectionMask() == (CustomBlockState.BIT_UP | CustomBlockState.BIT_DOWN)) score += 30;
@@ -436,6 +473,163 @@ public final class ResourcePackBlockIndex {
         else if (st.getModelFacing() == net.minecraft.core.Direction.NORTH) score += 5;
         if (st.getKind() != CustomBlockKind.OVERLAY) score += 50;
         return score;
+    }
+
+    private static void indexStateForMultiblockMetadata(
+            String itemKey,
+            CustomBlockState st,
+            boolean hasCmd,
+            Map<String, Set<String>> multiblockPartsByRoot,
+            Map<String, String> blockIdToPreferredModel,
+            Map<String, Integer> blockIdModelScore
+    ) {
+        if (st == null || st.getKind() == CustomBlockKind.OVERLAY) return;
+        String blockId = st.getBlockId();
+        int score = scoreRepresentativeCandidate(itemKey, st, hasCmd);
+        Integer prev = blockIdModelScore.get(blockId);
+        if (prev == null || score > prev) {
+            blockIdModelScore.put(blockId, score);
+            blockIdToPreferredModel.put(blockId, st.getModelId());
+        }
+        String root = BlockModelClassifier.getMultiblockRoot(st);
+        if (root != null) {
+            multiblockPartsByRoot.computeIfAbsent(root, k -> new LinkedHashSet<>()).add(blockId);
+        }
+    }
+
+    /**
+     * Resolves the default structural part {@link CustomBlockState} for a covered barrier block
+     * inside an assembled multi-block {@code completed} controller (e.g. {@code computers:mainframe/casing},
+     * {@code electricity:vacuum_freezer/casing}, {@code bees:electric_beehive/cladding}).
+     */
+    public static CustomBlockState resolveDefaultMultiblockPartState(CustomBlockState completedController) {
+        if (completedController == null) return null;
+        String root = BlockModelClassifier.getMultiblockRoot(completedController);
+        if (root == null) return null;
+
+        String cacheKey = root + "|" + completedController.isActive();
+        CustomBlockState cached = MULTIBLOCK_PART_STATE_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        Snapshot snap = current;
+        Set<String> knownParts = snap.multiblockPartsByRoot.getOrDefault(root, Collections.emptySet());
+        String[] preferredLeaves = new String[]{
+                "casing", "cladding", "bricks", "vessel_casing",
+                "processing_casing", "reinforced_casing", "advanced_casing"
+        };
+        String chosenBlockId = null;
+        for (String leaf : preferredLeaves) {
+            String candidate = root + "/" + leaf;
+            if (knownParts.contains(candidate)) {
+                chosenBlockId = candidate;
+                break;
+            }
+        }
+        if (chosenBlockId == null) {
+            chosenBlockId = root + "/part";
+        }
+
+        int colon = chosenBlockId.indexOf(':');
+        String ns = colon > 0 ? chosenBlockId.substring(0, colon) : completedController.getNamespace();
+        String path = colon > 0 ? chosenBlockId.substring(colon + 1) : chosenBlockId;
+        String modelId = snap.blockIdToPreferredModel.getOrDefault(chosenBlockId, completedController.getModelId());
+        String resPath = ns + "/models/block/" + path + ".json";
+
+        Map<String, String> props = new LinkedHashMap<>();
+        props.put("completed", "true");
+        props.put("inferred", "true");
+        props.put("multiblock", root);
+        if (completedController.isActive()) {
+            props.put("active", "true");
+        }
+
+        CustomBlockState built = new CustomBlockState(
+                ns, path, modelId, resPath, CustomBlockKind.MULTIBLOCK_PART, props, -1
+        );
+        MULTIBLOCK_PART_STATE_CACHE.put(cacheKey, built);
+        return built;
+    }
+
+    /**
+     * Remaps a shared {@code electricity:vacuum_freezer/*_completed} port overlay entity sitting inside
+     * another assembled multiblock (such as {@code computers:mainframe} or {@code electricity:flotation_cell})
+     * to that host multiblock's own canonical port block ID, using the indexed resource pack definitions.
+     */
+    public static CustomBlockState remapSharedMultiblockPort(String hostMultiblockRoot, CustomBlockState portState) {
+        if (hostMultiblockRoot == null || portState == null) return null;
+        if ("electricity:vacuum_freezer".equals(hostMultiblockRoot)) return null;
+        if (!"electricity".equals(portState.getNamespace()) || !portState.getPath().startsWith("vacuum_freezer/")) {
+            return null;
+        }
+        if (!portState.isCompleted()) {
+            return null;
+        }
+
+        String cacheKey = hostMultiblockRoot + "<-" + portState.getBlockId();
+        CustomBlockState cached = SHARED_PORT_REMAP_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached == NO_REMAP_SENTINEL ? null : cached;
+        }
+
+        Snapshot snap = current;
+        Set<String> hostParts = snap.multiblockPartsByRoot.get(hostMultiblockRoot);
+        if (hostParts == null || hostParts.isEmpty()) {
+            SHARED_PORT_REMAP_CACHE.put(cacheKey, NO_REMAP_SENTINEL);
+            return null;
+        }
+
+        String leaf = portState.getPath().substring("vacuum_freezer/".length());
+        String matchedBlockId = null;
+
+        // 1. Exact leaf match (e.g. optical_out, optical_in, pipe_in, pipe_out, hopper_in, hopper_out)
+        String directCandidate = hostMultiblockRoot + "/" + leaf;
+        if (hostParts.contains(directCandidate)) {
+            matchedBlockId = directCandidate;
+        }
+
+        // 2. Shared power_unit_N -> match by the exact vacuum_freezer/power_unit_N texture referenced by host's power_unit* model
+        if (matchedBlockId == null && leaf.startsWith("power_unit")) {
+            String expectedTex = "electricity:block/vacuum_freezer/" + leaf;
+            String fallbackPowerUnit = null;
+            for (String partId : hostParts) {
+                if (!partId.startsWith(hostMultiblockRoot + "/power_unit")) continue;
+                if (fallbackPowerUnit == null || partId.length() < fallbackPowerUnit.length()) {
+                    fallbackPowerUnit = partId;
+                }
+                String partModel = snap.blockIdToPreferredModel.get(partId);
+                if (partModel != null) {
+                    ModelTextureInfo texInfo = getModelTextures(partModel);
+                    if (texInfo != null && texInfo.primaryTextures.contains(expectedTex)) {
+                        matchedBlockId = partId;
+                        break;
+                    }
+                }
+            }
+            if (matchedBlockId == null) {
+                matchedBlockId = fallbackPowerUnit;
+            }
+        }
+
+        if (matchedBlockId == null) {
+            SHARED_PORT_REMAP_CACHE.put(cacheKey, NO_REMAP_SENTINEL);
+            return null;
+        }
+
+        int colon = matchedBlockId.indexOf(':');
+        String ns = colon > 0 ? matchedBlockId.substring(0, colon) : portState.getNamespace();
+        String path = colon > 0 ? matchedBlockId.substring(colon + 1) : matchedBlockId;
+        String modelId = snap.blockIdToPreferredModel.getOrDefault(matchedBlockId, portState.getModelId());
+        String resPath = ns + "/models/block/" + path + ".json";
+        Map<String, String> props = new LinkedHashMap<>(portState.getProperties());
+        props.put("multiblock", hostMultiblockRoot);
+
+        CustomBlockState remapped = new CustomBlockState(
+                ns, path, modelId, resPath, CustomBlockKind.MULTIBLOCK_PART, props, -1
+        );
+        SHARED_PORT_REMAP_CACHE.put(cacheKey, remapped);
+        return remapped;
     }
 
     /**

@@ -352,7 +352,18 @@ public final class BlockModelClassifier {
             }
             props.put("variant", leaf);
             props.put("active", active ? "true" : "false");
+            if (!"single".equals(leaf)) {
+                props.put("formed", "true");
+            }
             return new CustomBlockState(ns, "blast_furnace/coil/" + mat, modelId, resourcePath, CustomBlockKind.MULTIBLOCK_PART, props, -1);
+        }
+
+        // 8b. Formed multiblock casing shells (e.g. electricity:scrubber/full_top, scrubber/full_bottom -> scrubber/casing)
+        if ("electricity".equals(ns) && segs.length == 2 && "scrubber".equals(segs[0])
+                && ("full_top".equals(segs[1]) || "full_bottom".equals(segs[1]))) {
+            props.put("formed", "true");
+            props.put("section", "full_top".equals(segs[1]) ? "top" : "bottom");
+            return new CustomBlockState(ns, "scrubber/casing", modelId, resourcePath, CustomBlockKind.MULTIBLOCK_PART, props, -1);
         }
 
         // 9. Multiblock completed subpaths (e.g. turbine/big/completed/fluid_on, water_pump/big/completed/0)
@@ -533,6 +544,57 @@ public final class BlockModelClassifier {
             sb.append(arr[i]);
         }
         return sb.toString();
+    }
+
+    /**
+     * Returns the canonical multiblock root prefix (e.g. {@code computers:mainframe},
+     * {@code electricity:vacuum_freezer}, {@code electricity:turbine/big}) for a multiblock
+     * controller or part, or {@code null} if {@code state} is not part of a multiblock.
+     */
+    public static String getMultiblockRoot(CustomBlockState state) {
+        if (state == null) return null;
+        CustomBlockKind kind = state.getKind();
+        if (kind != CustomBlockKind.MULTIBLOCK_CONTROLLER && kind != CustomBlockKind.MULTIBLOCK_PART) {
+            return null;
+        }
+        String path = state.getPath();
+        if (path == null || path.isEmpty()) return null;
+        String[] segs = path.split("/");
+        if (segs.length < 2) return null;
+        String ns = state.getNamespace();
+        if (segs.length >= 3 && "big".equals(segs[1])) {
+            return ns + ":" + segs[0] + "/big";
+        }
+        if ("electricity".equals(ns) && segs.length >= 3 && "blast_furnace".equals(segs[0]) && "coil".equals(segs[1])) {
+            return ns + ":blast_furnace";
+        }
+        return ns + ":" + segs[0];
+    }
+
+    /**
+     * Returns {@code true} if {@code state} represents a formed homogeneous multi-block part shell
+     * (every covered barrier block in its bounding box is the exact same block type, e.g. blast furnace
+     * coil rings or scrubber casing shells).
+     */
+    public static boolean isHomogeneousMultiblockShell(CustomBlockState state) {
+        if (state == null || state.getKind() != CustomBlockKind.MULTIBLOCK_PART) {
+            return false;
+        }
+        if (!state.getBoolean("formed")) {
+            return false;
+        }
+        String id = state.getBlockId();
+        return id.startsWith("electricity:blast_furnace/coil/") || "electricity:scrubber/casing".equals(id);
+    }
+
+    /**
+     * Returns {@code true} if {@code state} is a whole-structure assembled multiblock controller
+     * (e.g. {@code computers:mainframe/completed}, {@code electricity:vacuum_freezer/completed}).
+     */
+    public static boolean isWholeMultiblockCompleted(CustomBlockState state) {
+        return state != null
+                && state.getKind() == CustomBlockKind.MULTIBLOCK_CONTROLLER
+                && state.isCompleted();
     }
 
     /**

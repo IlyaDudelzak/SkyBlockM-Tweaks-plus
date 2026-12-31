@@ -1,5 +1,6 @@
 package despairscent.skyblockm.tweaks.features.litematica;
 
+import com.mojang.math.Transformation;
 import despairscent.skyblockm.tweaks.features.blocktracker.BlockModelClassifier;
 import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockKind;
 import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockPickHandler;
@@ -10,6 +11,7 @@ import despairscent.skyblockm.tweaks.features.blocktracker.TrackedCustomBlock;
 import despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager;
 import fi.dy.masa.litematica.materials.MaterialListEntry;
 import fi.dy.masa.litematica.schematic.LitematicaSchematic;
+import fi.dy.masa.litematica.schematic.container.LitematicaBlockStateContainer;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import net.minecraft.client.Minecraft;
@@ -17,6 +19,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NumericTag;
@@ -28,6 +31,7 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -35,6 +39,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -72,6 +78,7 @@ public final class LitematicaSkyBlockBridge {
         public final ItemStack displayStack;
         public final float yaw;
         public final float pitch;
+        public final boolean multiblockFootprint;
 
         public SchematicCustomBlock(
                 BlockPos pos,
@@ -82,6 +89,19 @@ public final class LitematicaSkyBlockBridge {
                 float yaw,
                 float pitch
         ) {
+            this(pos, state, blockId, modelId, displayStack, yaw, pitch, false);
+        }
+
+        public SchematicCustomBlock(
+                BlockPos pos,
+                CustomBlockState state,
+                String blockId,
+                String modelId,
+                ItemStack displayStack,
+                float yaw,
+                float pitch,
+                boolean multiblockFootprint
+        ) {
             this.pos = pos;
             this.state = state;
             this.blockId = blockId;
@@ -89,6 +109,7 @@ public final class LitematicaSkyBlockBridge {
             this.displayStack = displayStack != null ? displayStack : ItemStack.EMPTY;
             this.yaw = yaw;
             this.pitch = pitch;
+            this.multiblockFootprint = multiblockFootprint;
         }
 
         public boolean isAttachment() {
@@ -199,8 +220,16 @@ public final class LitematicaSkyBlockBridge {
         }
     }
 
+    private static int schematicBlockPriority(SchematicCustomBlock b) {
+        if (b.multiblockFootprint) return 4;
+        if (b.state == null) return 99;
+        if (b.state.getKind() == CustomBlockKind.ATTACHMENT) return 5;
+        if (b.state.getKind() == CustomBlockKind.OVERLAY) return 6;
+        return b.state.getKind().getPrimaryPriority();
+    }
+
     private static final Comparator<SchematicCustomBlock> SCHEMATIC_BLOCK_ORDER = Comparator
-            .comparingInt((SchematicCustomBlock b) -> b.state != null ? b.state.getKind().getPrimaryPriority() : 99)
+            .comparingInt(LitematicaSkyBlockBridge::schematicBlockPriority)
             .thenComparing(b -> b.blockId != null ? b.blockId : "");
 
     private static final long CHUNK_CACHE_TTL_MS = 350L;
@@ -280,12 +309,23 @@ public final class LitematicaSkyBlockBridge {
     }
 
     private static Map<BlockPos, List<SchematicCustomBlock>> scanSchematicChunk(WorldSchematic world, int cx, int cz) {
-        List<Display.ItemDisplay> displays = collectSchematicChunkItemDisplays(world, cx, cz);
+        // Also inspect 1-chunk neighbors for large multi-block ItemDisplays whose footprint crosses chunk boundaries
+        List<Display.ItemDisplay> displays = new ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                List<Display.ItemDisplay> chunkDisplays = collectSchematicChunkItemDisplays(world, cx + dx, cz + dz);
+                if (!chunkDisplays.isEmpty()) {
+                    displays.addAll(chunkDisplays);
+                }
+            }
+        }
         if (displays.isEmpty()) {
             return Collections.emptyMap();
         }
 
         Map<BlockPos, List<SchematicCustomBlock>> map = new HashMap<>();
+        Map<BlockPos, String> hostMultiblockByPos = new HashMap<>();
+
         for (Display.ItemDisplay display : displays) {
             if (display == null || display.isRemoved()) continue;
             ItemStack stack = CustomBlockWorldTracker.extractSyncedItemStack(display);
@@ -294,33 +334,114 @@ public final class LitematicaSkyBlockBridge {
             CustomBlockState state = ResourcePackBlockIndex.resolveItemStack(stack);
             if (state == null || state.getKind() == CustomBlockKind.OVERLAY) continue;
 
-            BlockPos bpos = BlockPos.containing(display.getX(), display.getY() + 1.0e-4, display.getZ());
-            if (!world.getBlockState(bpos).is(Blocks.BARRIER)) {
+            BlockPos anchorPos = BlockPos.containing(display.getX(), display.getY() + 1.0e-4, display.getZ());
+            if (!world.getBlockState(anchorPos).is(Blocks.BARRIER)) {
                 BlockPos rawPos = display.blockPosition().immutable();
                 if (world.getBlockState(rawPos).is(Blocks.BARRIER)) {
-                    bpos = rawPos;
+                    anchorPos = rawPos;
                 }
             }
-            if ((bpos.getX() >> 4) != cx || (bpos.getZ() >> 4) != cz) continue;
 
-            SchematicCustomBlock entry = new SchematicCustomBlock(
-                    bpos,
-                    state,
-                    state.getBlockId(),
-                    state.getModelId(),
-                    stack.copyWithCount(1),
-                    display.getYRot(),
-                    display.getXRot()
-            );
-            map.computeIfAbsent(bpos, k -> new ArrayList<>(2)).add(entry);
+            boolean inTargetChunk = (anchorPos.getX() >> 4) == cx && (anchorPos.getZ() >> 4) == cz;
+            boolean isMultiBlock = CustomBlockHitboxManager.isOversizedMultiblockDisplay(display, state);
+            if (!inTargetChunk && !isMultiBlock) {
+                continue;
+            }
+
+            if (inTargetChunk && world.getBlockState(anchorPos).is(Blocks.BARRIER)) {
+                SchematicCustomBlock entry = new SchematicCustomBlock(
+                        anchorPos,
+                        state,
+                        state.getBlockId(),
+                        state.getModelId(),
+                        stack.copyWithCount(1),
+                        display.getYRot(),
+                        display.getXRot(),
+                        false
+                );
+                map.computeIfAbsent(anchorPos, k -> new ArrayList<>(2)).add(entry);
+            }
+
+            if (isMultiBlock) {
+                AABB worldBox = CustomBlockHitboxManager.computeEntityWorldUnionBox(display, state.getModelId());
+                List<BlockPos> covered = CustomBlockHitboxManager.collectCoveredBlocks(worldBox, 2048);
+                if (covered.size() > 1) {
+                    CustomBlockState projectedState = resolveProjectedMultiblockState(state);
+                    String hostRoot = BlockModelClassifier.getMultiblockRoot(projectedState);
+                    for (BlockPos bpos : covered) {
+                        if ((bpos.getX() >> 4) != cx || (bpos.getZ() >> 4) != cz) continue;
+                        if (bpos.equals(anchorPos)) continue;
+                        if (!world.getBlockState(bpos).is(Blocks.BARRIER)) continue;
+
+                        if (hostRoot != null) {
+                            hostMultiblockByPos.putIfAbsent(bpos, hostRoot);
+                        }
+                        SchematicCustomBlock fb = new SchematicCustomBlock(
+                                bpos,
+                                projectedState,
+                                projectedState.getBlockId(),
+                                projectedState.getModelId(),
+                                ItemStack.EMPTY,
+                                display.getYRot(),
+                                display.getXRot(),
+                                true
+                        );
+                        map.computeIfAbsent(bpos, k -> new ArrayList<>(2)).add(fb);
+                    }
+                }
+            }
         }
 
-        for (List<SchematicCustomBlock> list : map.values()) {
+        // Remap shared vacuum_freezer/*_completed ports inside other multiblocks and drop redundant footprint entries
+        for (Map.Entry<BlockPos, List<SchematicCustomBlock>> e : map.entrySet()) {
+            BlockPos pos = e.getKey();
+            List<SchematicCustomBlock> list = e.getValue();
+            String hostRoot = hostMultiblockByPos.get(pos);
+            boolean hasRealPrimary = false;
+
+            for (int i = 0; i < list.size(); i++) {
+                SchematicCustomBlock b = list.get(i);
+                if (!b.multiblockFootprint && !b.isAttachment()) {
+                    hasRealPrimary = true;
+                }
+                if (hostRoot != null && !b.multiblockFootprint) {
+                    CustomBlockState remapped = ResourcePackBlockIndex.remapSharedMultiblockPort(hostRoot, b.state);
+                    if (remapped != null) {
+                        list.set(i, new SchematicCustomBlock(
+                                b.pos,
+                                remapped,
+                                remapped.getBlockId(),
+                                remapped.getModelId(),
+                                ItemStack.EMPTY,
+                                b.yaw,
+                                b.pitch,
+                                false
+                        ));
+                    }
+                }
+            }
+
+            if (hasRealPrimary) {
+                list.removeIf(b -> b.multiblockFootprint);
+            }
             if (list.size() > 1) {
                 list.sort(SCHEMATIC_BLOCK_ORDER);
             }
         }
         return map;
+    }
+
+    private static CustomBlockState resolveProjectedMultiblockState(CustomBlockState state) {
+        if (BlockModelClassifier.isHomogeneousMultiblockShell(state)) {
+            return state;
+        }
+        if (BlockModelClassifier.isWholeMultiblockCompleted(state)) {
+            CustomBlockState part = ResourcePackBlockIndex.resolveDefaultMultiblockPartState(state);
+            if (part != null) {
+                return part;
+            }
+        }
+        return state;
     }
 
     private static List<Display.ItemDisplay> collectSchematicChunkItemDisplays(WorldSchematic world, int cx, int cz) {
@@ -720,20 +841,93 @@ public final class LitematicaSkyBlockBridge {
             List<LitematicaSchematic.EntityInfo> entities = schematic.getEntityListForRegion(regionName);
             if (entities == null || entities.isEmpty()) continue;
 
+            LitematicaBlockStateContainer container = schematic.getSubRegionContainer(regionName);
+            BlockPos signedAreaSize = schematic.getAreaSize(regionName);
+            int minRx = (signedAreaSize != null && signedAreaSize.getX() < 0) ? signedAreaSize.getX() + 1 : 0;
+            int minRy = (signedAreaSize != null && signedAreaSize.getY() < 0) ? signedAreaSize.getY() + 1 : 0;
+            int minRz = (signedAreaSize != null && signedAreaSize.getZ() < 0) ? signedAreaSize.getZ() + 1 : 0;
+
+            Map<BlockPos, CustomBlockState> localPrimaryByPos = new HashMap<>();
+            Map<BlockPos, CustomBlockState> footprintByPos = new HashMap<>();
+            Map<BlockPos, String> hostRootByPos = new HashMap<>();
+            List<CustomBlockState> regionAttachments = new ArrayList<>();
+
             for (LitematicaSchematic.EntityInfo info : entities) {
                 CustomBlockState state = resolveSchematicEntityInfo(info);
                 if (state == null || state.getKind() == CustomBlockKind.OVERLAY) continue;
 
-                String blockId = state.getBlockId();
-                countsByBlockId.merge(blockId, 1, Integer::sum);
-                stateByBlockId.putIfAbsent(blockId, state);
+                Vec3 vec = extractEntityInfoPos(info);
+                if (state.getKind() == CustomBlockKind.ATTACHMENT) {
+                    regionAttachments.add(state);
+                    continue;
+                }
 
-                if (!state.getKind().isAttachmentOrOverlay()) {
-                    Vec3 vec = extractEntityInfoPos(info);
-                    if (vec != null) {
-                        customBarrierPositions.add(BlockPos.containing(vec.x, vec.y, vec.z));
+                BlockPos anchorPos = vec != null
+                        ? BlockPos.containing(vec.x, vec.y + 1.0e-4, vec.z)
+                        : null;
+                if (anchorPos != null) {
+                    if (container == null || isBarrierInRegionContainer(container, minRx, minRy, minRz, anchorPos)) {
+                        localPrimaryByPos.putIfAbsent(anchorPos, state);
                     }
                 }
+
+                // Expand multi-block ItemDisplay entities across their covered BARRIER footprint in this region
+                CompoundTag entityTag = extractEntityInfoNbt(info);
+                if (vec != null && entityTag != null && isMultiBlockSchematicEntity(entityTag, state)) {
+                    Transformation affine = parseEntityNbtTransformation(entityTag);
+                    float yaw = readRotationYaw(entityTag);
+                    float pitch = readRotationPitch(entityTag);
+                    ItemDisplayContext dispCtx = parseItemDisplayContext(entityTag);
+                    AABB worldBox = CustomBlockHitboxManager.computeModelWorldUnionBox(
+                            state.getModelId(), vec.x, vec.y, vec.z, yaw, pitch, affine, dispCtx
+                    );
+                    List<BlockPos> covered = CustomBlockHitboxManager.collectCoveredBlocks(worldBox, 2048);
+                    if (covered.size() > 1) {
+                        CustomBlockState projected = resolveProjectedMultiblockState(state);
+                        String hostRoot = BlockModelClassifier.getMultiblockRoot(projected);
+                        for (BlockPos bpos : covered) {
+                            if (bpos.equals(anchorPos)) continue;
+                            if (container != null && !isBarrierInRegionContainer(container, minRx, minRy, minRz, bpos)) {
+                                continue;
+                            }
+                            footprintByPos.putIfAbsent(bpos, projected);
+                            if (hostRoot != null) {
+                                hostRootByPos.putIfAbsent(bpos, hostRoot);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Record real local primary blocks (remapping shared vacuum_freezer/*_completed ports)
+            for (Map.Entry<BlockPos, CustomBlockState> e : localPrimaryByPos.entrySet()) {
+                BlockPos pos = e.getKey();
+                CustomBlockState st = e.getValue();
+                String hostRoot = hostRootByPos.get(pos);
+                if (hostRoot != null) {
+                    CustomBlockState remapped = ResourcePackBlockIndex.remapSharedMultiblockPort(hostRoot, st);
+                    if (remapped != null) {
+                        st = remapped;
+                    }
+                }
+                countsByBlockId.merge(st.getBlockId(), 1, Integer::sum);
+                stateByBlockId.putIfAbsent(st.getBlockId(), st);
+                customBarrierPositions.add(pos);
+            }
+
+            // Record footprint-projected multiblock parts for barriers not already occupied by a real local block
+            for (Map.Entry<BlockPos, CustomBlockState> e : footprintByPos.entrySet()) {
+                BlockPos pos = e.getKey();
+                if (localPrimaryByPos.containsKey(pos)) continue;
+                CustomBlockState st = e.getValue();
+                countsByBlockId.merge(st.getBlockId(), 1, Integer::sum);
+                stateByBlockId.putIfAbsent(st.getBlockId(), st);
+                customBarrierPositions.add(pos);
+            }
+
+            for (CustomBlockState att : regionAttachments) {
+                countsByBlockId.merge(att.getBlockId(), 1, Integer::sum);
+                stateByBlockId.putIfAbsent(att.getBlockId(), att);
             }
         }
 
@@ -1112,6 +1306,107 @@ public final class LitematicaSkyBlockBridge {
         }
 
         return ResourcePackBlockIndex.resolveItemKeyAndCmd(itemModelKey, hasCmd, cmd);
+    }
+
+    private static boolean isBarrierInRegionContainer(
+            LitematicaBlockStateContainer container,
+            int minRx,
+            int minRy,
+            int minRz,
+            BlockPos pos
+    ) {
+        if (container == null || pos == null) return false;
+        Vec3i size = container.getSize();
+        int ix = pos.getX() - minRx;
+        int iy = pos.getY() - minRy;
+        int iz = pos.getZ() - minRz;
+        if (ix < 0 || iy < 0 || iz < 0 || ix >= size.getX() || iy >= size.getY() || iz >= size.getZ()) {
+            return false;
+        }
+        BlockState bs = container.get(ix, iy, iz);
+        return bs != null && bs.is(Blocks.BARRIER);
+    }
+
+    private static boolean isMultiBlockSchematicEntity(CompoundTag entityTag, CustomBlockState state) {
+        if (BlockModelClassifier.isWholeMultiblockCompleted(state)
+                || BlockModelClassifier.isHomogeneousMultiblockShell(state)) {
+            return true;
+        }
+        if (state.getKind() == CustomBlockKind.MULTIBLOCK_CONTROLLER
+                || state.getKind() == CustomBlockKind.MULTIBLOCK_PART) {
+            CompoundTag tr = readCompound(entityTag, "transformation");
+            if (tr != null) {
+                ListTag scale = readList(tr, "scale");
+                if (scale != null && scale.size() >= 3) {
+                    float sx = readListFloat(scale, 0, 1.0f);
+                    float sy = readListFloat(scale, 1, 1.0f);
+                    float sz = readListFloat(scale, 2, 1.0f);
+                    return Math.abs(sx) >= 1.35f || Math.abs(sy) >= 1.35f || Math.abs(sz) >= 1.35f;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Transformation parseEntityNbtTransformation(CompoundTag entityTag) {
+        CompoundTag tr = readCompound(entityTag, "transformation");
+        if (tr == null) return CustomBlockHitboxManager.identityTransform();
+        Vector3f trans = new Vector3f(0.0f, 0.0f, 0.0f);
+        Quaternionf leftRot = new Quaternionf();
+        Vector3f scale = new Vector3f(1.0f, 1.0f, 1.0f);
+        Quaternionf rightRot = new Quaternionf();
+
+        ListTag tList = readList(tr, "translation");
+        if (tList != null && tList.size() >= 3) {
+            trans.set(readListFloat(tList, 0, 0.0f), readListFloat(tList, 1, 0.0f), readListFloat(tList, 2, 0.0f));
+        }
+        ListTag lrList = readList(tr, "left_rotation");
+        if (lrList != null && lrList.size() >= 4) {
+            leftRot.set(
+                    readListFloat(lrList, 0, 0.0f),
+                    readListFloat(lrList, 1, 0.0f),
+                    readListFloat(lrList, 2, 0.0f),
+                    readListFloat(lrList, 3, 1.0f)
+            );
+        }
+        ListTag sList = readList(tr, "scale");
+        if (sList != null && sList.size() >= 3) {
+            scale.set(readListFloat(sList, 0, 1.0f), readListFloat(sList, 1, 1.0f), readListFloat(sList, 2, 1.0f));
+        }
+        ListTag rrList = readList(tr, "right_rotation");
+        if (rrList != null && rrList.size() >= 4) {
+            rightRot.set(
+                    readListFloat(rrList, 0, 0.0f),
+                    readListFloat(rrList, 1, 0.0f),
+                    readListFloat(rrList, 2, 0.0f),
+                    readListFloat(rrList, 3, 1.0f)
+            );
+        }
+        return new Transformation(trans, leftRot, scale, rightRot);
+    }
+
+    private static float readRotationYaw(CompoundTag entityTag) {
+        ListTag rot = readList(entityTag, "Rotation");
+        return (rot != null && !rot.isEmpty()) ? readListFloat(rot, 0, 0.0f) : 0.0f;
+    }
+
+    private static float readRotationPitch(CompoundTag entityTag) {
+        ListTag rot = readList(entityTag, "Rotation");
+        return (rot != null && rot.size() >= 2) ? readListFloat(rot, 1, 0.0f) : 0.0f;
+    }
+
+    private static ItemDisplayContext parseItemDisplayContext(CompoundTag entityTag) {
+        String s = readString(entityTag, "item_display");
+        if (s == null || s.isEmpty()) return ItemDisplayContext.NONE;
+        if ("head".equalsIgnoreCase(s)) return ItemDisplayContext.HEAD;
+        if ("fixed".equalsIgnoreCase(s)) return ItemDisplayContext.FIXED;
+        return ItemDisplayContext.NONE;
+    }
+
+    private static float readListFloat(ListTag list, int idx, float fallback) {
+        if (list == null || idx < 0 || idx >= list.size()) return fallback;
+        Tag t = list.get(idx);
+        return t instanceof NumericTag num ? readNumericAsFloat(num) : fallback;
     }
 
     private static String readString(CompoundTag tag, String key) {

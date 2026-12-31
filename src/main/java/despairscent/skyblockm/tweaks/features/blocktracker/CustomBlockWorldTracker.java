@@ -1,5 +1,7 @@
 package despairscent.skyblockm.tweaks.features.blocktracker;
 
+import com.mojang.math.Transformation;
+import despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -9,7 +11,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import org.joml.Quaternionfc;
+import org.joml.Vector3fc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,25 +50,54 @@ public final class CustomBlockWorldTracker {
         BlockPos pos;
         float yaw;
         float pitch;
+        float sx, sy, sz;
+        float tx, ty, tz;
+        float lrx, lry, lrz, lrw;
         Item item;
         String itemModelKey;
         float cmd;
         boolean empty;
 
-        boolean matches(long gen, BlockPos pos, float yaw, float pitch, Item item, String itemModelKey, float cmd, boolean empty) {
+        boolean matches(
+                long gen, BlockPos pos, float yaw, float pitch,
+                float sx, float sy, float sz,
+                float tx, float ty, float tz,
+                float lrx, float lry, float lrz, float lrw,
+                Item item, String itemModelKey, float cmd, boolean empty
+        ) {
             if (this.generation != gen || this.empty != empty) return false;
             if (!Objects.equals(this.pos, pos)) return false;
             if (Math.abs(this.yaw - yaw) > 0.05f || Math.abs(this.pitch - pitch) > 0.05f) return false;
+            if (Math.abs(this.sx - sx) > 0.01f || Math.abs(this.sy - sy) > 0.01f || Math.abs(this.sz - sz) > 0.01f) return false;
+            if (Math.abs(this.tx - tx) > 0.01f || Math.abs(this.ty - ty) > 0.01f || Math.abs(this.tz - tz) > 0.01f) return false;
+            if (Math.abs(this.lrx - lrx) > 0.01f || Math.abs(this.lry - lry) > 0.01f
+                    || Math.abs(this.lrz - lrz) > 0.01f || Math.abs(this.lrw - lrw) > 0.01f) return false;
             if (empty) return true;
             if (this.item != item || !Objects.equals(this.itemModelKey, itemModelKey)) return false;
             return Float.isNaN(this.cmd) ? Float.isNaN(cmd) : Float.compare(this.cmd, cmd) == 0;
         }
 
-        void set(long gen, BlockPos pos, float yaw, float pitch, Item item, String itemModelKey, float cmd, boolean empty) {
+        void set(
+                long gen, BlockPos pos, float yaw, float pitch,
+                float sx, float sy, float sz,
+                float tx, float ty, float tz,
+                float lrx, float lry, float lrz, float lrw,
+                Item item, String itemModelKey, float cmd, boolean empty
+        ) {
             this.generation = gen;
             this.pos = pos;
             this.yaw = yaw;
             this.pitch = pitch;
+            this.sx = sx;
+            this.sy = sy;
+            this.sz = sz;
+            this.tx = tx;
+            this.ty = ty;
+            this.tz = tz;
+            this.lrx = lrx;
+            this.lry = lry;
+            this.lrz = lrz;
+            this.lrw = lrw;
             this.item = item;
             this.itemModelKey = itemModelKey;
             this.cmd = cmd;
@@ -70,12 +105,25 @@ public final class CustomBlockWorldTracker {
         }
     }
 
+    private static int effectivePrimaryOrder(TrackedCustomBlock b) {
+        if (b.isMultiblockFootprint()) {
+            return 4;
+        }
+        int kindPrio = b.getKind().getPrimaryPriority();
+        if (b.getKind() == CustomBlockKind.ATTACHMENT) return 5;
+        if (b.getKind() == CustomBlockKind.OVERLAY) return 6;
+        return kindPrio;
+    }
+
     private static final Comparator<TrackedCustomBlock> PRIMARY_ORDER = Comparator
-            .comparingInt((TrackedCustomBlock b) -> b.getKind().getPrimaryPriority())
+            .comparingInt(CustomBlockWorldTracker::effectivePrimaryOrder)
             .thenComparingInt(TrackedCustomBlock::getEntityId);
+
+    private static final int MAX_FOOTPRINT_BLOCKS = 2048;
 
     private static final ConcurrentHashMap<BlockPos, CopyOnWriteArrayList<TrackedCustomBlock>> BLOCKS_BY_POS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, TrackedCustomBlock> ENTITY_ID_TO_BLOCK = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Integer, List<TrackedCustomBlock>> ENTITY_ID_TO_FOOTPRINT = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, EntityFingerprint> ENTITY_FINGERPRINTS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Set<BlockPos>> POSITIONS_BY_CHUNK = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Set<BlockPos>> POSITIONS_BY_BLOCK_ID = new ConcurrentHashMap<>();
@@ -131,6 +179,7 @@ public final class CustomBlockWorldTracker {
     private static void clearWorldDataOnly() {
         BLOCKS_BY_POS.clear();
         ENTITY_ID_TO_BLOCK.clear();
+        ENTITY_ID_TO_FOOTPRINT.clear();
         ENTITY_FINGERPRINTS.clear();
         POSITIONS_BY_CHUNK.clear();
         POSITIONS_BY_BLOCK_ID.clear();
@@ -171,10 +220,19 @@ public final class CustomBlockWorldTracker {
 
     public static void onEntityRemoved(int entityId) {
         ENTITY_FINGERPRINTS.remove(entityId);
+        removeFootprintForEntity(entityId);
         TrackedCustomBlock prev = ENTITY_ID_TO_BLOCK.remove(entityId);
         if (prev != null) {
             removeEntryFromSpatialMaps(prev);
             notifyRemoved(prev.getPos(), prev);
+        }
+    }
+
+    private static void removeFootprintForEntity(int entityId) {
+        List<TrackedCustomBlock> prevFootprint = ENTITY_ID_TO_FOOTPRINT.remove(entityId);
+        if (prevFootprint == null || prevFootprint.isEmpty()) return;
+        for (TrackedCustomBlock fb : prevFootprint) {
+            removeEntryFromSpatialMaps(fb);
         }
     }
 
@@ -227,6 +285,15 @@ public final class CustomBlockWorldTracker {
         float pitch = display.getXRot();
         long gen = INDEX_GENERATION.get();
 
+        Transformation affine = CustomBlockHitboxManager.getSyncedTransformation(display);
+        Vector3fc sc = CustomBlockHitboxManager.getTransformScale(affine);
+        Vector3fc tr = CustomBlockHitboxManager.getTransformTranslation(affine);
+        Quaternionfc lr = CustomBlockHitboxManager.getTransformLeftRotation(affine);
+        float sx = sc != null ? sc.x() : 1.0f, sy = sc != null ? sc.y() : 1.0f, sz = sc != null ? sc.z() : 1.0f;
+        float tx = tr != null ? tr.x() : 0.0f, ty = tr != null ? tr.y() : 0.0f, tz = tr != null ? tr.z() : 0.0f;
+        float lrx = lr != null ? lr.x() : 0.0f, lry = lr != null ? lr.y() : 0.0f,
+                lrz = lr != null ? lr.z() : 0.0f, lrw = lr != null ? lr.w() : 1.0f;
+
         ItemStack stack = extractSyncedItemStack(display);
         boolean empty = stack == null || stack.isEmpty();
         Item item = empty ? null : stack.getItem();
@@ -234,7 +301,7 @@ public final class CustomBlockWorldTracker {
         float cmd = empty ? Float.NaN : ResourcePackBlockIndex.getCustomModelDataFloat(stack);
 
         EntityFingerprint fp = ENTITY_FINGERPRINTS.get(entityId);
-        if (fp != null && fp.matches(gen, pos, yaw, pitch, item, itemModelKey, cmd, empty)) {
+        if (fp != null && fp.matches(gen, pos, yaw, pitch, sx, sy, sz, tx, ty, tz, lrx, lry, lrz, lrw, item, itemModelKey, cmd, empty)) {
             return;
         }
 
@@ -243,10 +310,11 @@ public final class CustomBlockWorldTracker {
             fp = new EntityFingerprint();
             ENTITY_FINGERPRINTS.put(entityId, fp);
         }
-        fp.set(gen, immutablePos, yaw, pitch, item, itemModelKey, cmd, empty);
+        fp.set(gen, immutablePos, yaw, pitch, sx, sy, sz, tx, ty, tz, lrx, lry, lrz, lrw, item, itemModelKey, cmd, empty);
 
         CustomBlockState resolved = empty ? null : ResourcePackBlockIndex.resolveItemStack(stack);
         if (resolved == null) {
+            removeFootprintForEntity(entityId);
             TrackedCustomBlock prev = ENTITY_ID_TO_BLOCK.remove(entityId);
             if (prev != null) {
                 removeEntryFromSpatialMaps(prev);
@@ -271,18 +339,28 @@ public final class CustomBlockWorldTracker {
         );
 
         TrackedCustomBlock prev = ENTITY_ID_TO_BLOCK.put(entityId, next);
+        boolean visualSame = prev != null && prev.sameVisualState(next);
         if (prev != null) {
-            if (prev.sameVisualState(next)) {
+            if (visualSame) {
                 replaceEntryInPlace(prev, next);
-                return;
+            } else {
+                removeEntryFromSpatialMaps(prev);
+                addEntryToSpatialMaps(next);
             }
-            removeEntryFromSpatialMaps(prev);
+        } else {
+            addEntryToSpatialMaps(next);
         }
 
-        addEntryToSpatialMaps(next);
+        // Expand assembled multi-block ItemDisplays (e.g. mainframe/completed, scrubber/full_top,
+        // blast_furnace/coil/*/big_full, vacuum_freezer/completed) onto every block inside their world footprint.
+        updateMultiblockFootprint(display, entityId, immutablePos, resolved, yaw, pitch, itemModelKey, cmdInt);
 
-        if (despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.isEntityAabbMode()) {
-            despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.syncEntityBoundingBox(display);
+        if (visualSame) {
+            return;
+        }
+
+        if (CustomBlockHitboxManager.isEntityAabbMode()) {
+            CustomBlockHitboxManager.syncEntityBoundingBox(display);
         }
 
         if (prev == null) {
@@ -292,6 +370,66 @@ public final class CustomBlockWorldTracker {
         } else {
             notifyRemoved(prev.getPos(), prev);
             notifyAdded(immutablePos, next);
+        }
+    }
+
+    private static void updateMultiblockFootprint(
+            Display.ItemDisplay display,
+            int entityId,
+            BlockPos anchorPos,
+            CustomBlockState resolved,
+            float yaw,
+            float pitch,
+            String itemModelKey,
+            int cmdInt
+    ) {
+        removeFootprintForEntity(entityId);
+        if (!CustomBlockHitboxManager.isOversizedMultiblockDisplay(display, resolved)) {
+            return;
+        }
+
+        AABB worldBox = CustomBlockHitboxManager.computeEntityWorldUnionBox(display, resolved.getModelId());
+        List<BlockPos> covered = CustomBlockHitboxManager.collectCoveredBlocks(worldBox, MAX_FOOTPRINT_BLOCKS);
+        if (covered.size() <= 1) {
+            return;
+        }
+
+        CustomBlockState projectedState;
+        if (BlockModelClassifier.isHomogeneousMultiblockShell(resolved)) {
+            projectedState = resolved;
+        } else if (BlockModelClassifier.isWholeMultiblockCompleted(resolved)) {
+            projectedState = ResourcePackBlockIndex.resolveDefaultMultiblockPartState(resolved);
+            if (projectedState == null) {
+                projectedState = resolved;
+            }
+        } else {
+            projectedState = resolved;
+        }
+
+        List<TrackedCustomBlock> footprintEntries = new ArrayList<>(covered.size());
+        for (BlockPos bpos : covered) {
+            if (bpos.equals(anchorPos)) {
+                continue;
+            }
+            TrackedCustomBlock fb = new TrackedCustomBlock(
+                    bpos,
+                    projectedState,
+                    TrackedCustomBlock.Source.MULTIBLOCK_FOOTPRINT,
+                    entityId,
+                    bpos.getX() + 0.5,
+                    bpos.getY() + 0.5,
+                    bpos.getZ() + 0.5,
+                    yaw,
+                    pitch,
+                    itemModelKey,
+                    cmdInt
+            );
+            addEntryToSpatialMaps(fb);
+            footprintEntries.add(fb);
+        }
+
+        if (!footprintEntries.isEmpty()) {
+            ENTITY_ID_TO_FOOTPRINT.put(entityId, footprintEntries);
         }
     }
 
@@ -378,14 +516,58 @@ public final class CustomBlockWorldTracker {
         CopyOnWriteArrayList<TrackedCustomBlock> list = BLOCKS_BY_POS.get(key);
         List<TrackedCustomBlock> result = null;
         boolean hasBlockStateEntry = false;
+        String hostMultiblockRoot = null;
+        Boolean isBarrierCached = null;
 
         if (list != null && !list.isEmpty()) {
-            result = new ArrayList<>(list);
-            for (TrackedCustomBlock b : result) {
-                if (b.getSource() == TrackedCustomBlock.Source.BLOCK_STATE) {
+            result = new ArrayList<>(list.size());
+            for (TrackedCustomBlock b : list) {
+                if (b.isMultiblockFootprint()) {
+                    if (isBarrierCached == null) {
+                        isBarrierCached = isLiveBarrierOrUnloaded(key);
+                    }
+                    if (!isBarrierCached) {
+                        continue;
+                    }
+                    if (hostMultiblockRoot == null) {
+                        hostMultiblockRoot = BlockModelClassifier.getMultiblockRoot(b.getState());
+                    }
+                } else if (b.getSource() == TrackedCustomBlock.Source.BLOCK_STATE) {
                     hasBlockStateEntry = true;
-                    break;
                 }
+                result.add(b);
+            }
+
+            // If a shared electricity:vacuum_freezer/*_completed port sits inside another multiblock's footprint
+            // (e.g. computers:mainframe), remap it to that host multiblock's own canonical port block ID.
+            boolean hasRealPrimary = false;
+            for (int i = 0; i < result.size(); i++) {
+                TrackedCustomBlock b = result.get(i);
+                if (!b.isMultiblockFootprint() && !b.getKind().isAttachmentOrOverlay()) {
+                    hasRealPrimary = true;
+                }
+                if (hostMultiblockRoot != null && b.getSource() == TrackedCustomBlock.Source.ITEM_DISPLAY) {
+                    CustomBlockState remapped = ResourcePackBlockIndex.remapSharedMultiblockPort(hostMultiblockRoot, b.getState());
+                    if (remapped != null) {
+                        result.set(i, new TrackedCustomBlock(
+                                b.getPos(),
+                                remapped,
+                                b.getSource(),
+                                b.getEntityId(),
+                                b.getX(),
+                                b.getY(),
+                                b.getZ(),
+                                b.getYaw(),
+                                b.getPitch(),
+                                b.getSourceItemId(),
+                                b.getCustomModelData()
+                        ));
+                    }
+                }
+            }
+            // Drop redundant footprint entries when a real non-overlay/non-attachment custom block already occupies pos
+            if (hasRealPrimary) {
+                result.removeIf(TrackedCustomBlock::isMultiblockFootprint);
             }
         }
 
@@ -407,6 +589,14 @@ public final class CustomBlockWorldTracker {
             result.sort(PRIMARY_ORDER);
         }
         return Collections.unmodifiableList(result);
+    }
+
+    private static boolean isLiveBarrierOrUnloaded(BlockPos pos) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.level == null || !client.level.isLoaded(pos)) {
+            return true;
+        }
+        return client.level.getBlockState(pos).is(Blocks.BARRIER);
     }
 
     /**

@@ -12,7 +12,8 @@ public final class TrackedCustomBlock {
 
     public enum Source {
         ITEM_DISPLAY,
-        BLOCK_STATE
+        BLOCK_STATE,
+        MULTIBLOCK_FOOTPRINT
     }
 
     private final BlockPos pos;
@@ -84,6 +85,10 @@ public final class TrackedCustomBlock {
 
     public Source getSource() {
         return source;
+    }
+
+    public boolean isMultiblockFootprint() {
+        return source == Source.MULTIBLOCK_FOOTPRINT;
     }
 
     /** Entity ID for {@link Source#ITEM_DISPLAY}, or {@code -1} for {@link Source#BLOCK_STATE}. */

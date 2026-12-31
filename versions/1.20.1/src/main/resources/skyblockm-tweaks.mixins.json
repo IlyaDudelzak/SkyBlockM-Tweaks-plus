@@ -15,6 +15,7 @@
     "ClientPlayerEntityMixin",
     "ClientPlayerInteractionManagerMixin",
     "ClientWorldMixin",
+    "DebugScreenOverlayMixin",
     "DisconnectedScreenMixin",
     "DisplayEntityMixin",
     "DrawContextMixin",

@@ -1,14 +1,18 @@
 package despairscent.skyblockm.tweaks.mixin;
 
+import com.mojang.math.Transformation;
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockWorldTracker;
 import despairscent.skyblockm.tweaks.features.itemdisplay.HitboxUtils;
 import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import despairscent.skyblockm.tweaks.features.itemdisplay.ItemDisplayBakingManager;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchInstantBreakManager;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -47,6 +51,29 @@ public abstract class DisplayEntityMixin implements IBakedDisplay {
     @Override
     public void skyblockm$setPendingBake(boolean pending) {
         this.skyblockm$isPendingBake = pending;
+    }
+
+    @Shadow
+    private static Transformation createTransformation(SynchedEntityData data) {
+        throw new AssertionError();
+    }
+
+    @Override
+    public Transformation skyblockm$getSyncedTransformation() {
+        try {
+            Display self = (Display) (Object) this;
+            Display.RenderState rs = self.renderState();
+            if (rs != null) {
+                Transformation t = rs.transformation().get(1.0f);
+                if (t != null) {
+                    return t;
+                }
+            }
+            Transformation t = createTransformation(((Entity) (Object) this).getEntityData());
+            return t != null ? t : despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.identityTransform();
+        } catch (Throwable ignored) {
+            return despairscent.skyblockm.tweaks.features.itemdisplay.CustomBlockHitboxManager.identityTransform();
+        }
     }
 
     @Inject(method = "tick", at = @At("TAIL"))

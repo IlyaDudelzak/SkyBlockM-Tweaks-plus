@@ -86,6 +86,7 @@ public final class CustomBlockF3Provider {
 
         BlockPos targetPos = null;
         CustomBlockState focusedState = null;
+        boolean focusedFromMultiblockFootprint = false;
         int focusedEntityId = -1;
         List<TrackedCustomBlock> allAtPos = List.of();
 
@@ -138,8 +139,10 @@ public final class CustomBlockF3Provider {
                 }
             }
             if (focusedState == null && !allAtPos.isEmpty()) {
-                focusedState = allAtPos.get(0).getState();
-                focusedEntityId = allAtPos.get(0).getEntityId();
+                TrackedCustomBlock primary = allAtPos.get(0);
+                focusedState = primary.getState();
+                focusedEntityId = primary.getEntityId();
+                focusedFromMultiblockFootprint = primary.isMultiblockFootprint();
             }
         }
 
@@ -150,8 +153,12 @@ public final class CustomBlockF3Provider {
         List<String> out = new ArrayList<>(5);
         out.add("");
         out.add(ChatFormatting.UNDERLINE + "SkyBlockM Block: " + targetPos.getX() + ", " + targetPos.getY() + ", " + targetPos.getZ());
+        String kindLabel = focusedState.getKind().name().toLowerCase(java.util.Locale.ROOT);
+        if (focusedFromMultiblockFootprint) {
+            kindLabel = kindLabel + ", multiblock";
+        }
         out.add(ChatFormatting.AQUA + focusedState.getBlockId()
-                + ChatFormatting.GRAY + " (" + focusedState.getKind().name().toLowerCase(java.util.Locale.ROOT) + ")");
+                + ChatFormatting.GRAY + " (" + kindLabel + ")");
 
         String propsStr = formatCompactProperties(focusedState);
         if (!propsStr.isEmpty()) {

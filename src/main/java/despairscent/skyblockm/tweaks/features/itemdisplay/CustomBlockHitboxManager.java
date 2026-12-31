@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.math.Axis;
+import com.mojang.math.Transformation;
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayHitboxConfig;
 import despairscent.skyblockm.tweaks.features.blocktracker.BlockModelClassifier;
@@ -21,6 +22,7 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -30,6 +32,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import java.io.Reader;
 import java.util.ArrayList;
@@ -93,6 +96,8 @@ public final class CustomBlockHitboxManager {
     private static final VoxelShape NO_SHAPE_SENTINEL = Shapes.empty();
 
     private static final ConcurrentHashMap<String, List<AABB>> MODEL_BOXES_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Matrix4f> MODEL_DISPLAY_TRANSFORM_CACHE = new ConcurrentHashMap<>();
+    private static final Matrix4f IDENTITY_SENTINEL = new Matrix4f();
     private static final ConcurrentHashMap<BlockPos, VoxelShape> SHAPE_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<BlockPos, PreviewHitboxEntry> PREVIEW_HITBOXES = new ConcurrentHashMap<>();
 
@@ -136,6 +141,7 @@ public final class CustomBlockHitboxManager {
 
     public static void onResourceReload() {
         MODEL_BOXES_CACHE.clear();
+        MODEL_DISPLAY_TRANSFORM_CACHE.clear();
         SHAPE_CACHE.clear();
         Minecraft client = Minecraft.getInstance();
         if (client != null) {
@@ -412,6 +418,9 @@ public final class CustomBlockHitboxManager {
             if (ent instanceof Display.ItemDisplay d && !d.isRemoved()) {
                 liveDisplay = d;
             }
+            if (isOversizedMultiblockDisplay(liveDisplay, tracked.getState())) {
+                continue;
+            }
             List<AABB> boxes = getEntityWorldBoxes(liveDisplay, tracked);
             RaycastEntityHit hit = intersectBoxes(tracked, liveDisplay, boxes, eyePos, endPos);
             if (hit != null) {
@@ -631,6 +640,10 @@ public final class CustomBlockHitboxManager {
                     cacheable[0] = false;
                 }
             }
+            // Keep clean 1x1x1 outlines for assembled multi-block controllers/shells instead of clamping huge meshes
+            if (isOversizedMultiblockDisplay(liveDisplay, tracked.getState())) {
+                continue;
+            }
             collectClampedLocalBoxes(pos, getEntityWorldBoxes(liveDisplay, tracked), clampedLocalBoxes);
         }
 
@@ -807,7 +820,211 @@ public final class CustomBlockHitboxManager {
         return Collections.emptyList();
     }
 
+    public static Transformation identityTransform() {
+        //? if >=26.1 {
+        /*return Transformation.IDENTITY;
+        *///?} else {
+        return Transformation.identity();
+        //?}
+    }
+
+    public static Vector3fc getTransformScale(Transformation t) {
+        if (t == null) return null;
+        //? if >=26.1 {
+        /*return t.scale();
+        *///?} else {
+        return t.getScale();
+        //?}
+    }
+
+    public static Vector3fc getTransformTranslation(Transformation t) {
+        if (t == null) return null;
+        //? if >=26.1 {
+        /*return t.translation();
+        *///?} else {
+        return t.getTranslation();
+        //?}
+    }
+
+    public static org.joml.Quaternionfc getTransformLeftRotation(Transformation t) {
+        if (t == null) return null;
+        //? if >=26.1 {
+        /*return t.leftRotation();
+        *///?} else {
+        return t.getLeftRotation();
+        //?}
+    }
+
+    /**
+     * Extracts the synced {@link Transformation} of a {@link Display} entity even before its first tick
+     * or inside unticked preview worlds (such as Litematica's {@code WorldSchematic}).
+     */
+    public static Transformation getSyncedTransformation(Display display) {
+        if (display == null) {
+            return identityTransform();
+        }
+        if (display instanceof IBakedDisplay baked) {
+            Transformation t = baked.skyblockm$getSyncedTransformation();
+            if (t != null) {
+                return t;
+            }
+        }
+        try {
+            var rs = display.renderState();
+            if (rs != null) {
+                Transformation t = rs.transformation().get(1.0f);
+                if (t != null) {
+                    return t;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return identityTransform();
+    }
+
+    /**
+     * Returns {@code true} if {@code display} / {@code state} represents an assembled multi-block
+     * entity whose visual model spans multiple world blocks (e.g. {@code mainframe/completed},
+     * {@code scrubber/full_top}, {@code blast_furnace/coil/kanthal/big_full}, {@code vacuum_freezer/completed}).
+     */
+    public static boolean isOversizedMultiblockDisplay(Display.ItemDisplay display, CustomBlockState state) {
+        if (state == null || state.getKind() == CustomBlockKind.OVERLAY) {
+            return false;
+        }
+        if (BlockModelClassifier.isWholeMultiblockCompleted(state)
+                || BlockModelClassifier.isHomogeneousMultiblockShell(state)) {
+            return true;
+        }
+        if (display != null && (state.getKind() == CustomBlockKind.MULTIBLOCK_CONTROLLER
+                || state.getKind() == CustomBlockKind.MULTIBLOCK_PART)) {
+            Transformation t = getSyncedTransformation(display);
+            Vector3fc sc = getTransformScale(t);
+            if (sc != null && (Math.abs(sc.x()) >= 1.35f || Math.abs(sc.y()) >= 1.35f || Math.abs(sc.z()) >= 1.35f)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Computes the exact world-space union {@link AABB} of a {@link Display.ItemDisplay} entity,
+     * applying entity rotation, synced {@link Transformation}, and optional model JSON display transform
+     * ({@code head}/{@code fixed}). Works in both live client worlds and unticked Litematica schematic worlds.
+     */
+    public static AABB computeEntityWorldUnionBox(Display.ItemDisplay display, String modelId) {
+        if (display == null) return null;
+        String effectiveModelId = modelId;
+        if (effectiveModelId == null) {
+            ItemStack stack = CustomBlockWorldTracker.extractSyncedItemStack(display);
+            effectiveModelId = ResourcePackBlockIndex.resolveItemModelId(stack);
+        }
+        if (effectiveModelId == null) return null;
+
+        Transformation affine = getSyncedTransformation(display);
+        ItemDisplayContext ctx = ItemDisplayContext.NONE;
+        try {
+            var irs = display.itemRenderState();
+            if (irs != null && irs.itemTransform() != null) {
+                ctx = irs.itemTransform();
+            }
+        } catch (Throwable ignored) {
+        }
+        return computeModelWorldUnionBox(
+                effectiveModelId,
+                display.getX(),
+                display.getY(),
+                display.getZ(),
+                display.getYRot(),
+                display.getXRot(),
+                affine,
+                ctx
+        );
+    }
+
+    /**
+     * Computes the exact world-space union {@link AABB} for a resource pack block model placed with
+     * an explicit world position, rotation, affine {@link Transformation}, and {@link ItemDisplayContext}.
+     */
+    public static AABB computeModelWorldUnionBox(
+            String rawModelId,
+            double ex,
+            double ey,
+            double ez,
+            float yaw,
+            float pitch,
+            Transformation affine,
+            ItemDisplayContext displayContext
+    ) {
+        if (rawModelId == null) return null;
+        List<AABB> modelBoxes = getCachedModelBoxes(rawModelId);
+        if (modelBoxes.isEmpty()) {
+            modelBoxes = FULL_CUBE_LOCAL;
+        }
+        Matrix4f matrix = buildDisplayMatrixFromTransform(rawModelId, yaw, pitch, affine, displayContext);
+        double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+        for (AABB local : modelBoxes) {
+            AABB wb = transformBox(local, matrix, ex, ey, ez);
+            if (wb == null) continue;
+            if (wb.minX < minX) minX = wb.minX;
+            if (wb.minY < minY) minY = wb.minY;
+            if (wb.minZ < minZ) minZ = wb.minZ;
+            if (wb.maxX > maxX) maxX = wb.maxX;
+            if (wb.maxY > maxY) maxY = wb.maxY;
+            if (wb.maxZ > maxZ) maxZ = wb.maxZ;
+        }
+        return minX < maxX && minY < maxY && minZ < maxZ
+                ? new AABB(minX, minY, minZ, maxX, maxY, maxZ)
+                : null;
+    }
+
+    /**
+     * Returns all integer block coordinates overlapped by {@code worldBox} by at least {@code 0.25}
+     * on every axis (preventing {@code 1.01}-scaled single blocks from spilling into neighbors).
+     */
+    public static List<BlockPos> collectCoveredBlocks(AABB worldBox, int maxBlocks) {
+        if (worldBox == null || maxBlocks <= 0) {
+            return Collections.emptyList();
+        }
+        double minOverlap = 0.25;
+        int minBx = (int) Math.floor(worldBox.minX + minOverlap);
+        int minBy = (int) Math.floor(worldBox.minY + minOverlap);
+        int minBz = (int) Math.floor(worldBox.minZ + minOverlap);
+        int maxBx = (int) Math.floor(worldBox.maxX - minOverlap);
+        int maxBy = (int) Math.floor(worldBox.maxY - minOverlap);
+        int maxBz = (int) Math.floor(worldBox.maxZ - minOverlap);
+
+        if (maxBx < minBx || maxBy < minBy || maxBz < minBz) {
+            return Collections.emptyList();
+        }
+        long count = (long) (maxBx - minBx + 1) * (maxBy - minBy + 1) * (maxBz - minBz + 1);
+        if (count <= 0 || count > maxBlocks) {
+            return Collections.emptyList();
+        }
+
+        List<BlockPos> out = new ArrayList<>((int) count);
+        for (int bx = minBx; bx <= maxBx; bx++) {
+            for (int by = minBy; by <= maxBy; by++) {
+                for (int bz = minBz; bz <= maxBz; bz++) {
+                    out.add(new BlockPos(bx, by, bz));
+                }
+            }
+        }
+        return out;
+    }
+
     private static Matrix4f buildDisplayMatrix(Display.ItemDisplay display, float yaw, float pitch) {
+        Transformation affine = display != null ? getSyncedTransformation(display) : identityTransform();
+        return buildDisplayMatrixFromTransform(null, yaw, pitch, affine, ItemDisplayContext.NONE);
+    }
+
+    private static Matrix4f buildDisplayMatrixFromTransform(
+            String rawModelId,
+            float yaw,
+            float pitch,
+            Transformation affine,
+            ItemDisplayContext displayContext
+    ) {
         Matrix4f m = new Matrix4f();
         Quaternionf billboardRot = new Quaternionf().rotationYXZ(
                 (float) Math.toRadians(-yaw),
@@ -816,21 +1033,123 @@ public final class CustomBlockHitboxManager {
         );
         m.rotate(billboardRot);
 
-        if (display != null) {
-            try {
-                var renderState = display.renderState();
-                if (renderState != null) {
-                    org.joml.Matrix4fc affineMat = renderState.transformation().get(1.0f).getMatrix();
-                    if (affineMat != null) {
-                        m.mul(affineMat);
-                    }
-                }
-            } catch (Throwable ignored) {
+        if (affine != null) {
+            org.joml.Matrix4fc affineMat = affine.getMatrix();
+            if (affineMat != null) {
+                m.mul(affineMat);
             }
         }
 
         m.rotate(Axis.YP.rotation((float) Math.PI));
+
+        if (rawModelId != null && (displayContext == ItemDisplayContext.HEAD || displayContext == ItemDisplayContext.FIXED)) {
+            String key = displayContext == ItemDisplayContext.HEAD ? "head" : "fixed";
+            Matrix4f dispMat = getCachedModelDisplayTransform(rawModelId, key);
+            if (dispMat != null && dispMat != IDENTITY_SENTINEL) {
+                m.mul(dispMat);
+            }
+        }
         return m;
+    }
+
+    private static Matrix4f getCachedModelDisplayTransform(String rawModelId, String displayKey) {
+        String normalized = BlockModelClassifier.normalizeModelId(rawModelId);
+        if (normalized == null || normalized.startsWith("minecraft:")) {
+            return IDENTITY_SENTINEL;
+        }
+        String cacheKey = normalized + "|" + displayKey;
+        Matrix4f cached = MODEL_DISPLAY_TRANSFORM_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        Minecraft client = Minecraft.getInstance();
+        ResourceManager manager = client != null ? client.getResourceManager() : null;
+        if (manager == null) {
+            return IDENTITY_SENTINEL;
+        }
+
+        Matrix4f computed = computeModelDisplayTransform(manager, normalized, displayKey);
+        if (MODEL_DISPLAY_TRANSFORM_CACHE.size() >= MAX_MODEL_CACHE_SIZE) {
+            MODEL_DISPLAY_TRANSFORM_CACHE.clear();
+        }
+        MODEL_DISPLAY_TRANSFORM_CACHE.putIfAbsent(cacheKey, computed);
+        return computed;
+    }
+
+    private static Matrix4f computeModelDisplayTransform(ResourceManager manager, String modelId, String displayKey) {
+        Set<String> visited = new HashSet<>();
+        String current = modelId;
+        for (int depth = 0; depth < 10 && current != null && visited.add(current); depth++) {
+            int colon = current.indexOf(':');
+            if (colon <= 0) break;
+            String ns = current.substring(0, colon);
+            String path = current.substring(colon + 1);
+            if ("minecraft".equals(ns)) break;
+
+            Optional<Resource> resOpt = ResourcePackBlockIndex.getModelResource(manager, ns, "models/" + path + ".json");
+            if (resOpt.isEmpty()) break;
+
+            try (Reader reader = resOpt.get().openAsReader()) {
+                JsonElement rootEl = JsonParser.parseReader(reader);
+                if (!rootEl.isJsonObject()) break;
+                JsonObject root = rootEl.getAsJsonObject();
+
+                if (root.has("display") && root.get("display").isJsonObject()) {
+                    JsonObject disp = root.getAsJsonObject("display");
+                    if (disp.has(displayKey) && disp.get(displayKey).isJsonObject()) {
+                        JsonObject entry = disp.getAsJsonObject(displayKey);
+                        float tx = 0, ty = 0, tz = 0;
+                        float rx = 0, ry = 0, rz = 0;
+                        float sx = 1, sy = 1, sz = 1;
+                        if (entry.has("translation") && entry.get("translation").isJsonArray()) {
+                            JsonArray arr = entry.getAsJsonArray("translation");
+                            if (arr.size() >= 3) {
+                                tx = arr.get(0).getAsFloat() / 16.0f;
+                                ty = arr.get(1).getAsFloat() / 16.0f;
+                                tz = arr.get(2).getAsFloat() / 16.0f;
+                            }
+                        }
+                        if (entry.has("rotation") && entry.get("rotation").isJsonArray()) {
+                            JsonArray arr = entry.getAsJsonArray("rotation");
+                            if (arr.size() >= 3) {
+                                rx = arr.get(0).getAsFloat();
+                                ry = arr.get(1).getAsFloat();
+                                rz = arr.get(2).getAsFloat();
+                            }
+                        }
+                        if (entry.has("scale") && entry.get("scale").isJsonArray()) {
+                            JsonArray arr = entry.getAsJsonArray("scale");
+                            if (arr.size() >= 3) {
+                                sx = arr.get(0).getAsFloat();
+                                sy = arr.get(1).getAsFloat();
+                                sz = arr.get(2).getAsFloat();
+                            }
+                        }
+                        Matrix4f mat = new Matrix4f();
+                        mat.translate(tx, ty, tz);
+                        if (rx != 0 || ry != 0 || rz != 0) {
+                            mat.rotate(new Quaternionf().rotationXYZ(
+                                    (float) Math.toRadians(rx),
+                                    (float) Math.toRadians(ry),
+                                    (float) Math.toRadians(rz)
+                            ));
+                        }
+                        mat.scale(sx, sy, sz);
+                        return mat;
+                    }
+                }
+
+                if (root.has("parent") && root.get("parent").isJsonPrimitive()) {
+                    current = BlockModelClassifier.normalizeModelId(root.get("parent").getAsString());
+                } else {
+                    break;
+                }
+            } catch (Exception ignored) {
+                break;
+            }
+        }
+        return IDENTITY_SENTINEL;
     }
 
     private static AABB transformBox(AABB local, Matrix4f matrix, double dx, double dy, double dz) {
