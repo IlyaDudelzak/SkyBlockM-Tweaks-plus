@@ -21,6 +21,10 @@ public class SkyBlockMixinPlugin implements IMixinConfigPlugin {
                 && cl.getResource("ru/vidtu/ias/account/Account.class") != null;
         this.litematicaSupported = FabricLoader.getInstance().isModLoaded("litematica")
                 && cl.getResource("fi/dy/masa/litematica/Litematica.class") != null;
+        if (this.litematicaSupported) {
+            org.slf4j.LoggerFactory.getLogger("skyblockm-tweaks")
+                    .info("SkyBlockM Tweaks: Litematica detected — enabling Litematica integration mixins.");
+        }
     }
 
     @Override

@@ -6,8 +6,10 @@ import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockState
 /*import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 *///?} else {
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
 import net.minecraft.client.renderer.block.model.BlockStateModel;
 import net.minecraft.world.level.BlockAndTintGetter;
 //?}
@@ -17,6 +19,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Predicate;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -33,6 +37,27 @@ public class BarrierBakedModel extends WrapperBlockStateModel {
         super(base);
     }
 
+    // Vanilla minecraft:barrier has no block model (its wrapped model is the missing purple/black cube).
+    // Never expose wrapped parts via collectParts so Litematica or other vanilla model readers never render a missing cube.
+    //? if >=26.1 {
+    /*@Override
+    public void collectParts(RandomSource random, List<BlockStateModelPart> output) {
+    }
+    *///?} else {
+    @Override
+    public void collectParts(RandomSource random, List<BlockModelPart> output) {
+    }
+
+    @Override
+    public List<BlockModelPart> collectParts(RandomSource random) {
+        return Collections.emptyList();
+    }
+    //?}
+
+    private static boolean isExternalSchematicView(BlockAndTintGetter blockView) {
+        return blockView != null && blockView.getClass().getName().startsWith("fi.dy.masa.litematica.");
+    }
+
     private static ChunkSectionLayer toBlockRenderLayer(byte layerId) {
         if (layerId == PreBakedQuad.LAYER_TRANSLUCENT) {
             return ChunkSectionLayer.TRANSLUCENT;
@@ -46,7 +71,9 @@ public class BarrierBakedModel extends WrapperBlockStateModel {
     @Override
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter blockView, BlockPos pos, BlockState state, RandomSource random, Predicate<Direction> cullTest) {
         if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            super.emitQuads(emitter, blockView, pos, state, random, cullTest);
+            return;
+        }
+        if (isExternalSchematicView(blockView)) {
             return;
         }
 
@@ -135,8 +162,7 @@ public class BarrierBakedModel extends WrapperBlockStateModel {
                 return;
             }
         }
-
-        super.emitQuads(emitter, blockView, pos, state, random, cullTest);
+        // Do NOT call super.emitQuads(...) — vanilla barrier's wrapped model is the missing purple/black cube!
     }
 }
 //?} else {
@@ -148,11 +174,15 @@ import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.fabricmc.fabric.api.util.TriState;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Supplier;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -164,6 +194,11 @@ public class BarrierBakedModel extends ForwardingBakedModel {
 
     public BarrierBakedModel(BakedModel base) {
         this.wrapped = base;
+    }
+
+    @Override
+    public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource rand) {
+        return Collections.emptyList();
     }
 
     @Override
@@ -213,7 +248,9 @@ public class BarrierBakedModel extends ForwardingBakedModel {
     @Override
     public void emitBlockQuads(BlockAndTintGetter blockView, BlockState state, BlockPos pos, Supplier<RandomSource> randomSupplier, RenderContext context) {
         if (CONFIG == null || CONFIG.itemDisplayBaking == null || !CONFIG.itemDisplayBaking.enabled) {
-            super.emitBlockQuads(blockView, state, pos, randomSupplier, context);
+            return;
+        }
+        if (blockView != null && blockView.getClass().getName().startsWith("fi.dy.masa.litematica.")) {
             return;
         }
 
