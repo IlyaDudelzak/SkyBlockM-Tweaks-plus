@@ -10,10 +10,13 @@ import net.minecraft.client.gui.screens.inventory.BookEditScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Locale;
 
 import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
@@ -21,7 +24,7 @@ import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
 /**
  * Coordinates opening the fullscreen {@link MainframeTerminalScreen} when the player
  * right-clicks a {@code computers:monitor} block (main monitor or extender),
- * and seamlessly returns to it after editing a line in {@link BookEditScreen}.
+ * and intercepts books opened from the terminal into {@link MainframeCodeEditorScreen}.
  */
 public final class MainframeTerminalModule {
 
@@ -40,6 +43,7 @@ public final class MainframeTerminalModule {
     private static MonitorCluster returnClusterAfterBookEdit;
     private static long returnExpectStartMs;
     private static boolean sawBookEditScreen;
+    private static boolean allowVanillaBookOnce;
 
     private MainframeTerminalModule() {
     }
@@ -67,6 +71,10 @@ public final class MainframeTerminalModule {
 
         Screen current = ModUtils.getScreen(mc);
         if (current instanceof BookEditScreen) {
+            if (!allowVanillaBookOnce) {
+                openCodeEditorIfBookOpened(mc, returnClusterAfterBookEdit);
+                return;
+            }
             sawBookEditScreen = true;
             return;
         }
@@ -85,15 +93,55 @@ public final class MainframeTerminalModule {
         }
     }
 
+    /**
+     * If Minecraft just opened {@link BookEditScreen} for a mainframe book triggered from our terminal,
+     * swaps it immediately for the unified {@link MainframeCodeEditorScreen} with all pages merged.
+     */
+    public static boolean openCodeEditorIfBookOpened(Minecraft mc, MonitorCluster cluster) {
+        if (mc == null || mc.player == null || cluster == null) return false;
+        if (!(ModUtils.getScreen(mc) instanceof BookEditScreen)) return false;
+
+        InteractionHand hand = InteractionHand.MAIN_HAND;
+        ItemStack stack = mc.player.getMainHandItem();
+        if (!stack.is(Items.WRITABLE_BOOK)) {
+            if (mc.player.getOffhandItem().is(Items.WRITABLE_BOOK)) {
+                hand = InteractionHand.OFF_HAND;
+                stack = mc.player.getOffhandItem();
+            } else {
+                return false;
+            }
+        }
+
+        List<String> pages = MainframeCodeEditorScreen.readBookPages(stack);
+        clearBookEditReturn();
+        ModUtils.setScreen(mc, new MainframeCodeEditorScreen(cluster, stack, hand, pages));
+        return true;
+    }
+
+    /**
+     * Opens the vanilla {@link BookEditScreen} on user request from {@link MainframeCodeEditorScreen}
+     * and returns to {@link MainframeTerminalScreen} once closed.
+     */
+    public static void openVanillaBookAndReturn(Minecraft mc, ItemStack bookStack, InteractionHand hand, MonitorCluster cluster) {
+        if (mc == null || mc.player == null) return;
+        returnClusterAfterBookEdit = cluster;
+        returnExpectStartMs = System.currentTimeMillis();
+        sawBookEditScreen = false;
+        allowVanillaBookOnce = true;
+        mc.player.openItemGui(bookStack, hand);
+    }
+
     public static void expectBookEditReturn(MonitorCluster cluster) {
         returnClusterAfterBookEdit = cluster;
         returnExpectStartMs = System.currentTimeMillis();
         sawBookEditScreen = false;
+        allowVanillaBookOnce = false;
     }
 
     public static void clearBookEditReturn() {
         returnClusterAfterBookEdit = null;
         sawBookEditScreen = false;
+        allowVanillaBookOnce = false;
     }
 
     public static void markClosed() {

@@ -232,5 +232,9 @@
   "skyblockm-tweaks.config.mainframeTerminal.tooltip": "Automatically open the fullscreen terminal GUI when right-clicking a ComputersM mainframe monitor (Shift+RMB bypasses)",
   "screen.skyblockm-tweaks.mainframe_terminal.title": "SkyOS — Mainframe Terminal",
   "screen.skyblockm-tweaks.mainframe_terminal.empty": "Monitor display is empty (no TextDisplay found)",
-  "screen.skyblockm-tweaks.mainframe_terminal.book_ready": "Book ready: RMB to edit"
+  "screen.skyblockm-tweaks.mainframe_terminal.book_ready": "Book ready: RMB to edit",
+  "screen.skyblockm-tweaks.code_editor.title": "SkyOS — Code Editor",
+  "screen.skyblockm-tweaks.code_editor.save": "Save",
+  "screen.skyblockm-tweaks.code_editor.cancel": "Cancel",
+  "screen.skyblockm-tweaks.code_editor.vanilla_book": "Book"
 }

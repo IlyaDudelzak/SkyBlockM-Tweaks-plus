@@ -297,6 +297,7 @@ public class MainframeTerminalScreen extends Screen {
             InteractionResult result = mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, blockHit);
             if (holdingBook && !result.consumesAction()) {
                 mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+                MainframeTerminalModule.openCodeEditorIfBookOpened(mc, this.cluster);
             } else {
                 swingMainHand(player);
                 this.activeMonitorButton = 1;

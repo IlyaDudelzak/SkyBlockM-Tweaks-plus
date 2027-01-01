@@ -232,5 +232,9 @@
   "skyblockm-tweaks.config.mainframeTerminal.tooltip": "Автоматически открывать полноэкранный терминал при ПКМ по монитору мейнфрейма (Shift+ПКМ открывает как обычно)",
   "screen.skyblockm-tweaks.mainframe_terminal.title": "SkyOS — Терминал мейнфрейма",
   "screen.skyblockm-tweaks.mainframe_terminal.empty": "Экран монитора пуст (текстовый дисплей не найден)",
-  "screen.skyblockm-tweaks.mainframe_terminal.book_ready": "Книга в руке: ПКМ для правки"
+  "screen.skyblockm-tweaks.mainframe_terminal.book_ready": "Книга в руке: ПКМ для правки",
+  "screen.skyblockm-tweaks.code_editor.title": "SkyOS — Редактор кода",
+  "screen.skyblockm-tweaks.code_editor.save": "Сохранить",
+  "screen.skyblockm-tweaks.code_editor.cancel": "Отмена",
+  "screen.skyblockm-tweaks.code_editor.vanilla_book": "Книга"
 }
