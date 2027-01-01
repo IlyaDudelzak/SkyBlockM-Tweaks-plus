@@ -10,11 +10,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 //?}
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.util.FormattedCharSequence;
@@ -33,10 +34,15 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Fullscreen mainframe terminal GUI opened by right-clicking a {@code computers:monitor} block.
- * Renders the live {@link Display.TextDisplay} entities mounted on the monitor in real time,
- * continuously aligns the player's gaze with the hovered point on the monitor so server-side
- * hover/book mechanics work seamlessly, forwards LMB/RMB clicks and drags to the exact 3D point
- * on the monitor face, and keeps a permanently focused {@code /t} command bar at the bottom.
+ * <ul>
+ *   <li>Fits the monitor screen edge-to-edge with zero wasted chrome.</li>
+ *   <li>Continuously aims the player and sends rotation packets on hover so server-side hover
+ *       (e.g. handing Book &amp; Quill over a code line) works without clicking.</li>
+ *   <li>Forwards LMB/RMB clicks and drags to the exact 3D point on the monitor face.</li>
+ *   <li>Detects the active SkyOS shell prompt (e.g. {@code /home>}) directly on the monitor
+ *       {@link Display.TextDisplay} and renders typed input inline right after it.</li>
+ *   <li>Shows {@code /t} command suggestions only when actually typing (or on Tab).</li>
+ * </ul>
  */
 public class MainframeTerminalScreen extends Screen {
 
@@ -50,37 +56,48 @@ public class MainframeTerminalScreen extends Screen {
 
     private final MonitorCluster cluster;
 
-    private EditBox inputBox;
-    private String draftText = "";
+    // Single-line command buffer rendered inline at /home> (or in a minimal floating pill if no prompt is visible)
+    private String inputText = "";
+    private int cursorPos = 0;
     private int historyIndex = -1;
     private String historyDraft = "";
+    private long cursorBlinkStartMs = System.currentTimeMillis();
 
+    // Brigadier /t autocomplete state (only shown when user is typing or pressed Tab)
     private List<Suggestion> currentSuggestions = List.of();
     private int suggestionIndex = -1;
     private int suggestionReplaceStart = 0;
     private long suggestionRequestId = 0L;
-    private boolean suppressSuggestionRefresh = false;
+    private boolean suggestionsVisible = false;
 
-    private final int headerHeight = 24;
-    private final int inputBarHeight = 28;
-    private final int outerMargin = 10;
-
-    // Computed monitor viewport rectangle in GUI coordinates
+    // Computed edge-to-edge monitor viewport rectangle in GUI coordinates
     private float screenLeft;
     private float screenTop;
     private float screenDrawW;
     private float screenDrawH;
     private float screenPxPerBlock;
 
+    // Detected inline prompt coordinates in GUI space (updated every frame)
+    private boolean hasInlinePrompt = false;
+    private int inlinePromptGuiX = 0;
+    private int inlinePromptGuiBottomY = 0;
+
     // Hover / click / drag forwarding state
     private double lastMouseX = -1.0;
     private double lastMouseY = -1.0;
     private boolean mouseOverMonitor = false;
+    private float lastSentYaw = Float.NaN;
+    private float lastSentPitch = Float.NaN;
+    private int hoverTickCounter = 0;
     private int activeMonitorButton = -1;
     @Nullable
     private BlockPos activeHoldBlockPos = null;
     private long lastDragRotMs = 0L;
     private long lastDragInteractMs = 0L;
+
+    // Cached suggestion popup bounds for click / hover exclusion
+    private int sugBoxX, sugBoxY, sugBoxW, sugBoxH;
+    private boolean sugBoxDrawn = false;
 
     public MainframeTerminalScreen(MonitorCluster cluster) {
         super(Component.translatable("screen.skyblockm-tweaks.mainframe_terminal.title"));
@@ -90,56 +107,21 @@ public class MainframeTerminalScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-
         updateMonitorLayout();
 
-        int closeSize = 18;
+        // Compact floating close button in the top-right corner
+        int closeSize = 16;
         this.addRenderableWidget(Button.builder(Component.literal("X"), b -> this.onClose())
-                .bounds(this.width - outerMargin - closeSize - 4, outerMargin + 3, closeSize, closeSize)
+                .bounds(this.width - closeSize - 4, 4, closeSize, closeSize)
                 .build());
-
-        int inputBarTop = this.height - outerMargin - inputBarHeight;
-        int promptWidth = this.font.width("/t > ") + 6;
-        int inputX = outerMargin + 8 + promptWidth;
-        int inputY = inputBarTop + (inputBarHeight - 10) / 2;
-        int inputW = Math.max(80, this.width - outerMargin * 2 - 16 - promptWidth);
-
-        this.inputBox = new EditBox(
-                this.font,
-                inputX,
-                inputY,
-                inputW,
-                16,
-                Component.literal("")
-        );
-        this.inputBox.setMaxLength(256);
-        this.inputBox.setBordered(false);
-        this.inputBox.setTextColor(0xFFFFFFFF);
-        this.inputBox.setCanLoseFocus(false);
-        this.inputBox.setValue(this.draftText);
-        moveCursorToEnd();
-        this.inputBox.setResponder(this::onInputChanged);
-        this.addRenderableWidget(this.inputBox);
-
-        focusInput();
-        refreshSuggestions(this.draftText);
     }
 
     private void updateMonitorLayout() {
-        int left = outerMargin;
-        int top = outerMargin;
-        int right = this.width - outerMargin;
-        int bottom = this.height - outerMargin;
-        int headerBottom = top + headerHeight;
-        int inputBarTop = bottom - inputBarHeight;
-
-        int vpPad = 6;
-        int vpLeft = left + vpPad;
-        int vpTop = headerBottom + 1 + vpPad;
-        int vpRight = right - vpPad;
-        int vpBottom = inputBarTop - vpPad;
-        int vpW = Math.max(20, vpRight - vpLeft);
-        int vpH = Math.max(20, vpBottom - vpTop);
+        int pad = 4;
+        int vpLeft = pad;
+        int vpTop = pad;
+        int vpW = Math.max(20, this.width - pad * 2);
+        int vpH = Math.max(20, this.height - pad * 2);
 
         float monW = this.cluster.getMonitorWidthBlocks();
         float monH = this.cluster.getMonitorHeightBlocks();
@@ -150,30 +132,9 @@ public class MainframeTerminalScreen extends Screen {
         this.screenTop = vpTop + (vpH - this.screenDrawH) * 0.5f;
     }
 
-    private void focusInput() {
-        if (this.inputBox != null) {
-            this.setFocused(this.inputBox);
-            this.inputBox.setFocused(true);
-        }
-    }
-
-    private void moveCursorToEnd() {
-        if (this.inputBox == null) return;
-        //? if >=1.20.4 {
-        this.inputBox.moveCursorToEnd(false);
-        //?} else {
-        /*this.inputBox.moveCursorToEnd();
-        *///?}
-    }
-
     @Override
     public void tick() {
         super.tick();
-        //? if <1.20.4 {
-        /*if (this.inputBox != null) {
-            this.inputBox.tick();
-        }
-        *///?}
         Minecraft mc = this.minecraft;
         if (mc == null || mc.player == null || mc.level == null) {
             this.onClose();
@@ -183,8 +144,21 @@ public class MainframeTerminalScreen extends Screen {
             this.onClose();
             return;
         }
+
+        // Continuously sync player gaze with hovered point on monitor (even without clicking)
         if (this.mouseOverMonitor && this.lastMouseX >= 0.0 && this.lastMouseY >= 0.0) {
             aimPlayerAtGuiPoint(this.lastMouseX, this.lastMouseY, false);
+            LocalPlayer player = mc.player;
+            float yaw = player.getYRot();
+            float pitch = player.getXRot();
+            this.hoverTickCounter++;
+            boolean movedEnough = Float.isNaN(this.lastSentYaw)
+                    || Math.abs(yaw - this.lastSentYaw) > 0.05f
+                    || Math.abs(pitch - this.lastSentPitch) > 0.05f;
+            if (movedEnough || this.hoverTickCounter >= 10) {
+                sendRotationPacket(player, yaw, pitch);
+                this.hoverTickCounter = 0;
+            }
         }
     }
 
@@ -204,19 +178,9 @@ public class MainframeTerminalScreen extends Screen {
     }
 
     private boolean isOverSuggestionsPopup(double mouseX, double mouseY) {
-        if (this.currentSuggestions.isEmpty()) return false;
-        int inputBarTop = this.height - outerMargin - inputBarHeight;
-        int boxX = outerMargin + 8 + this.font.width("/t > ") + 6;
-        int count = Math.min(this.currentSuggestions.size(), MAX_VISIBLE_SUGGESTIONS);
-        int rowH = this.font.lineHeight + 4;
-        int boxH = count * rowH + 4;
-        int boxY = inputBarTop - boxH - 2;
-
-        int maxW = 60;
-        for (int i = 0; i < count; i++) {
-            maxW = Math.max(maxW, this.font.width(this.currentSuggestions.get(i).getText()) + 12);
-        }
-        return mouseX >= boxX && mouseX <= boxX + maxW && mouseY >= boxY && mouseY <= boxY + boxH;
+        if (!this.sugBoxDrawn) return false;
+        return mouseX >= this.sugBoxX && mouseX <= this.sugBoxX + this.sugBoxW
+                && mouseY >= this.sugBoxY && mouseY <= this.sugBoxY + this.sugBoxH;
     }
 
     @Nullable
@@ -245,21 +209,26 @@ public class MainframeTerminalScreen extends Screen {
 
         player.setYRot(targetYaw);
         player.setXRot(targetPitch);
+        player.yRotO = targetYaw;
+        player.xRotO = targetPitch;
         player.yHeadRot = targetYaw;
+        player.yHeadRotO = targetYaw;
 
-        if (flushPacket && player.connection != null) {
+        if (flushPacket) {
             sendRotationPacket(player, targetYaw, targetPitch);
         }
         return target;
     }
 
-    private static void sendRotationPacket(LocalPlayer player, float yaw, float pitch) {
+    private void sendRotationPacket(LocalPlayer player, float yaw, float pitch) {
         if (player.connection == null) return;
         //? if >=1.21.3 {
         player.connection.send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, player.onGround(), player.horizontalCollision));
         //?} else {
         /*player.connection.send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, player.onGround()));
         *///?}
+        this.lastSentYaw = yaw;
+        this.lastSentPitch = pitch;
     }
 
     private void handleMonitorMousePress(double mouseX, double mouseY, int button) {
@@ -274,7 +243,6 @@ public class MainframeTerminalScreen extends Screen {
         long now = System.currentTimeMillis();
 
         if (button == 0) {
-            // Left-click on monitor point (START_DESTROY_BLOCK + arm swing)
             BlockPos hitPos = this.cluster.blockPosForSurfacePoint(worldPoint);
             player.connection.send(new ServerboundPlayerActionPacket(
                     ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
@@ -287,7 +255,6 @@ public class MainframeTerminalScreen extends Screen {
             this.lastDragRotMs = now;
             this.lastDragInteractMs = now;
         } else {
-            // Right-click on monitor point (useItemOn + book open if server handed Book & Quill)
             BlockHitResult blockHit = this.cluster.buildBlockHitResult(worldPoint);
             boolean holdingBook = player.getMainHandItem().is(Items.WRITABLE_BOOK);
             if (holdingBook) {
@@ -370,18 +337,47 @@ public class MainframeTerminalScreen extends Screen {
         }
     }
 
-    private void onInputChanged(String value) {
-        this.draftText = value != null ? value : "";
-        if (!this.suppressSuggestionRefresh) {
+    // ==================== Inline Command Input & Autocomplete ====================
+
+    private void setInput(String text, boolean refreshSug) {
+        this.inputText = text != null ? text : "";
+        this.cursorPos = Mth.clamp(this.cursorPos, 0, this.inputText.length());
+        this.cursorBlinkStartMs = System.currentTimeMillis();
+        if (refreshSug) {
             this.suggestionIndex = -1;
-            refreshSuggestions(this.draftText);
+            if (this.inputText.isEmpty()) {
+                clearSuggestions();
+            } else {
+                refreshSuggestions(this.inputText, true);
+            }
         }
     }
 
-    private void refreshSuggestions(String input) {
+    private void clearSuggestions() {
+        this.currentSuggestions = List.of();
+        this.suggestionIndex = -1;
+        this.suggestionsVisible = false;
+        this.sugBoxDrawn = false;
+    }
+
+    private void insertInputText(String s) {
+        if (s == null || s.isEmpty()) return;
+        String clean = s.replace("\r", "").replace("\n", " ");
+        int maxAdd = 256 - this.inputText.length();
+        if (maxAdd <= 0) return;
+        if (clean.length() > maxAdd) {
+            clean = clean.substring(0, maxAdd);
+        }
+        String before = this.inputText.substring(0, this.cursorPos);
+        String after = this.inputText.substring(this.cursorPos);
+        this.cursorPos += clean.length();
+        setInput(before + clean + after, true);
+    }
+
+    private void refreshSuggestions(String input, boolean showWhenReady) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.player.connection == null) {
-            this.currentSuggestions = List.of();
+            clearSuggestions();
             return;
         }
         String text = input != null ? input : "";
@@ -396,57 +392,44 @@ public class MainframeTerminalScreen extends Screen {
             future.thenAccept(suggestions -> mc.execute(() -> {
                 if (reqId != this.suggestionRequestId) return;
                 if (suggestions == null || suggestions.isEmpty()) {
-                    this.currentSuggestions = List.of();
-                    this.suggestionIndex = -1;
+                    clearSuggestions();
                     return;
                 }
                 this.currentSuggestions = suggestions.getList();
                 this.suggestionReplaceStart = Math.max(0, suggestions.getRange().getStart() - 2);
                 this.suggestionIndex = -1;
+                this.suggestionsVisible = showWhenReady;
             }));
         } catch (Throwable ignored) {
-            this.currentSuggestions = List.of();
+            clearSuggestions();
         }
     }
 
     private void applyTabCompletion() {
-        if (this.inputBox == null || this.currentSuggestions.isEmpty()) return;
+        if (this.currentSuggestions.isEmpty()) {
+            // Allow Tab on empty input to explicitly fetch suggestions on demand
+            refreshSuggestions(this.inputText, true);
+            return;
+        }
+        this.suggestionsVisible = true;
         this.suggestionIndex = (this.suggestionIndex + 1) % this.currentSuggestions.size();
         applySuggestion(this.currentSuggestions.get(this.suggestionIndex));
     }
 
     private void applySuggestion(Suggestion suggestion) {
-        if (this.inputBox == null || suggestion == null) return;
-        String current = this.inputBox.getValue();
-        int start = Math.min(Math.max(0, this.suggestionReplaceStart), current.length());
-        String completed = current.substring(0, start) + suggestion.getText();
-        this.suppressSuggestionRefresh = true;
-        try {
-            this.inputBox.setValue(completed);
-            this.draftText = completed;
-            moveCursorToEnd();
-        } finally {
-            this.suppressSuggestionRefresh = false;
-        }
-        focusInput();
+        if (suggestion == null) return;
+        int start = Math.min(Math.max(0, this.suggestionReplaceStart), this.inputText.length());
+        String completed = this.inputText.substring(0, start) + suggestion.getText();
+        this.cursorPos = completed.length();
+        setInput(completed, false);
     }
 
     private void submitCurrentInput() {
-        if (this.inputBox == null) return;
-        String raw = this.inputBox.getValue();
-        this.suppressSuggestionRefresh = true;
-        try {
-            this.inputBox.setValue("");
-            this.draftText = "";
-        } finally {
-            this.suppressSuggestionRefresh = false;
-        }
-        this.currentSuggestions = List.of();
-        this.suggestionIndex = -1;
-
+        String raw = this.inputText;
+        this.inputText = "";
+        this.cursorPos = 0;
+        clearSuggestions();
         sendTerminalCommand(raw);
-        refreshSuggestions("");
-        focusInput();
     }
 
     private void sendTerminalCommand(String raw) {
@@ -476,32 +459,45 @@ public class MainframeTerminalScreen extends Screen {
     }
 
     private void navigateHistory(int direction) {
-        if (COMMAND_HISTORY.isEmpty() || this.inputBox == null) return;
+        if (COMMAND_HISTORY.isEmpty()) return;
 
         if (direction < 0) {
             if (this.historyIndex == -1) {
-                this.historyDraft = this.inputBox.getValue();
+                this.historyDraft = this.inputText;
                 this.historyIndex = COMMAND_HISTORY.size() - 1;
             } else if (this.historyIndex > 0) {
                 this.historyIndex--;
             }
-            this.inputBox.setValue(COMMAND_HISTORY.get(this.historyIndex));
-            moveCursorToEnd();
+            String next = COMMAND_HISTORY.get(this.historyIndex);
+            this.cursorPos = next.length();
+            setInput(next, true);
         } else {
             if (this.historyIndex == -1) return;
+            String next;
             if (this.historyIndex < COMMAND_HISTORY.size() - 1) {
                 this.historyIndex++;
-                this.inputBox.setValue(COMMAND_HISTORY.get(this.historyIndex));
+                next = COMMAND_HISTORY.get(this.historyIndex);
             } else {
                 this.historyIndex = -1;
-                this.inputBox.setValue(this.historyDraft);
+                next = this.historyDraft;
             }
-            moveCursorToEnd();
+            this.cursorPos = next.length();
+            setInput(next, true);
         }
-        focusInput();
     }
 
-    private boolean handleSpecialKey(int keyCode) {
+    private boolean isControlDown() {
+        //? if >=1.21.11 {
+        return this.minecraft != null && this.minecraft.hasControlDown();
+        //?} else {
+        /*return Screen.hasControlDown();
+        *///?}
+    }
+
+    private boolean handleKeyCode(int keyCode) {
+        boolean ctrl = isControlDown();
+        this.cursorBlinkStartMs = System.currentTimeMillis();
+
         if (keyCode == InputConstants.KEY_ESCAPE) {
             this.onClose();
             return true;
@@ -522,23 +518,97 @@ public class MainframeTerminalScreen extends Screen {
             applyTabCompletion();
             return true;
         }
+        if (ctrl && keyCode == InputConstants.KEY_V) {
+            if (this.minecraft != null) {
+                insertInputText(this.minecraft.keyboardHandler.getClipboard());
+            }
+            return true;
+        }
+        if (ctrl && keyCode == InputConstants.KEY_C) {
+            if (!this.inputText.isEmpty() && this.minecraft != null) {
+                this.minecraft.keyboardHandler.setClipboard(this.inputText);
+            }
+            return true;
+        }
+        if (ctrl && keyCode == InputConstants.KEY_L) {
+            this.cursorPos = 0;
+            setInput("", true);
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_BACKSPACE) {
+            if (this.cursorPos > 0) {
+                int target = ctrl ? findPrevWordBoundary(this.inputText, this.cursorPos) : this.cursorPos - 1;
+                String updated = this.inputText.substring(0, target) + this.inputText.substring(this.cursorPos);
+                this.cursorPos = target;
+                setInput(updated, true);
+            }
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_DELETE) {
+            if (this.cursorPos < this.inputText.length()) {
+                int target = ctrl ? findNextWordBoundary(this.inputText, this.cursorPos) : this.cursorPos + 1;
+                String updated = this.inputText.substring(0, this.cursorPos) + this.inputText.substring(target);
+                setInput(updated, true);
+            }
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_LEFT) {
+            if (this.cursorPos > 0) {
+                this.cursorPos = ctrl ? findPrevWordBoundary(this.inputText, this.cursorPos) : this.cursorPos - 1;
+            }
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_RIGHT) {
+            if (this.cursorPos < this.inputText.length()) {
+                this.cursorPos = ctrl ? findNextWordBoundary(this.inputText, this.cursorPos) : this.cursorPos + 1;
+            }
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_HOME) {
+            this.cursorPos = 0;
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_END) {
+            this.cursorPos = this.inputText.length();
+            return true;
+        }
         return false;
     }
+
+    private static boolean isWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    private static int findPrevWordBoundary(String s, int col) {
+        int i = Math.min(col, s.length());
+        while (i > 0 && !isWordChar(s.charAt(i - 1))) i--;
+        while (i > 0 && isWordChar(s.charAt(i - 1))) i--;
+        return i;
+    }
+
+    private static int findNextWordBoundary(String s, int col) {
+        int i = Math.max(0, col);
+        int len = s.length();
+        while (i < len && !isWordChar(s.charAt(i))) i++;
+        while (i < len && isWordChar(s.charAt(i))) i++;
+        return i;
+    }
+
+    // ==================== Versioned Input Overrides ====================
 
     //? if >=1.21.11 {
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
-        if (handleSpecialKey(event.key())) {
-            return true;
-        }
-        focusInput();
-        return this.inputBox != null && this.inputBox.keyPressed(event);
+        return handleKeyCode(event.key());
     }
 
     @Override
     public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
-        focusInput();
-        return this.inputBox != null && this.inputBox.charTyped(event);
+        if (event.isAllowedChatCharacter()) {
+            insertInputText(event.codepointAsString());
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -546,17 +616,17 @@ public class MainframeTerminalScreen extends Screen {
         double mx = event.x();
         double my = event.y();
         int button = event.button();
+        if (super.mouseClicked(event, doubleClick)) {
+            return true;
+        }
         if (button == 0 && tryClickSuggestion(mx, my)) {
             return true;
         }
         if (isInsideMonitorScreen(mx, my) && !isOverSuggestionsPopup(mx, my)) {
             handleMonitorMousePress(mx, my, button);
-            focusInput();
             return true;
         }
-        boolean handled = super.mouseClicked(event, doubleClick);
-        focusInput();
-        return handled;
+        return false;
     }
 
     @Override
@@ -579,32 +649,31 @@ public class MainframeTerminalScreen extends Screen {
     //?} else {
     /*@Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (handleSpecialKey(keyCode)) {
-            return true;
-        }
-        focusInput();
-        return this.inputBox != null && this.inputBox.keyPressed(keyCode, scanCode, modifiers);
+        return handleKeyCode(keyCode);
     }
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        focusInput();
-        return this.inputBox != null && this.inputBox.charTyped(codePoint, modifiers);
+        if (codePoint >= 32 && codePoint != 127) {
+            insertInputText(String.valueOf(codePoint));
+            return true;
+        }
+        return false;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (super.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         if (button == 0 && tryClickSuggestion(mouseX, mouseY)) {
             return true;
         }
         if (isInsideMonitorScreen(mouseX, mouseY) && !isOverSuggestionsPopup(mouseX, mouseY)) {
             handleMonitorMousePress(mouseX, mouseY, button);
-            focusInput();
             return true;
         }
-        boolean handled = super.mouseClicked(mouseX, mouseY, button);
-        focusInput();
-        return handled;
+        return false;
     }
 
     @Override
@@ -627,21 +696,12 @@ public class MainframeTerminalScreen extends Screen {
     *///?}
 
     private boolean tryClickSuggestion(double mouseX, double mouseY) {
-        if (this.currentSuggestions.isEmpty()) return false;
-        int inputBarTop = this.height - outerMargin - inputBarHeight;
-        int boxX = outerMargin + 8 + this.font.width("/t > ") + 6;
-        int count = Math.min(this.currentSuggestions.size(), MAX_VISIBLE_SUGGESTIONS);
-        int rowH = this.font.lineHeight + 4;
-        int boxH = count * rowH + 4;
-        int boxY = inputBarTop - boxH - 2;
-
-        int maxW = 60;
-        for (int i = 0; i < count; i++) {
-            maxW = Math.max(maxW, this.font.width(this.currentSuggestions.get(i).getText()) + 12);
-        }
-
-        if (mouseX >= boxX && mouseX <= boxX + maxW && mouseY >= boxY && mouseY <= boxY + boxH) {
-            int idx = (int) ((mouseY - (boxY + 2)) / rowH);
+        if (!this.sugBoxDrawn || this.currentSuggestions.isEmpty()) return false;
+        if (mouseX >= this.sugBoxX && mouseX <= this.sugBoxX + this.sugBoxW
+                && mouseY >= this.sugBoxY && mouseY <= this.sugBoxY + this.sugBoxH) {
+            int rowH = this.font.lineHeight + 4;
+            int count = Math.min(this.currentSuggestions.size(), MAX_VISIBLE_SUGGESTIONS);
+            int idx = (int) ((mouseY - (this.sugBoxY + 2)) / rowH);
             if (idx >= 0 && idx < count) {
                 applySuggestion(this.currentSuggestions.get(idx));
                 return true;
@@ -650,10 +710,49 @@ public class MainframeTerminalScreen extends Screen {
         return false;
     }
 
+    // ==================== Prompt Detection ====================
+
+    /**
+     * Checks whether a rendered TextDisplay line is a SkyOS shell prompt (e.g. {@code /home> _}, {@code /> _}).
+     * Returns the index right after {@code '>'} if matched, or {@code -1} otherwise.
+     */
+    private static int findPromptEndIndex(String plainLine) {
+        if (plainLine == null) return -1;
+        String trimmed = plainLine.stripTrailing();
+        if (trimmed.isEmpty()) return -1;
+
+        String withoutCursor = trimmed;
+        if (withoutCursor.endsWith("_") || withoutCursor.endsWith("\u2588") || withoutCursor.endsWith("\u258f")) {
+            withoutCursor = withoutCursor.substring(0, withoutCursor.length() - 1).stripTrailing();
+        }
+        if (!withoutCursor.endsWith(">")) return -1;
+
+        int gtIdx = withoutCursor.lastIndexOf('>');
+        String beforeGt = withoutCursor.substring(0, gtIdx).stripLeading();
+        if (beforeGt.isEmpty()) return -1;
+        if (!beforeGt.startsWith("/") && !beforeGt.equalsIgnoreCase("skyos")) return -1;
+        return gtIdx + 1;
+    }
+
+    private record PromptTarget(int displayIndex, int lineIndex, String promptPrefix, Style promptStyle) {}
+
+    private static String extractPlainTextAndStyle(FormattedCharSequence seq, Style[] outStyle) {
+        StringBuilder sb = new StringBuilder();
+        seq.accept((idx, style, codePoint) -> {
+            sb.appendCodePoint(codePoint);
+            if (style != null && codePoint != ' ') {
+                outStyle[0] = style;
+            }
+            return true;
+        });
+        return sb.toString();
+    }
+
+    // ==================== Rendering ====================
+
     //? if >=26.1 {
     /*@Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        // Rendered manually in extractRenderState without vanilla blur
     }
 
     @Override
@@ -668,7 +767,6 @@ public class MainframeTerminalScreen extends Screen {
     //? if >=1.20.4 {
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Rendered manually in render without vanilla blur
     }
     //?}
 
@@ -683,81 +781,127 @@ public class MainframeTerminalScreen extends Screen {
     //?}
         updateMonitorLayout();
 
-        int left = outerMargin;
-        int top = outerMargin;
-        int right = this.width - outerMargin;
-        int bottom = this.height - outerMargin;
-        int borderColor = 0xFF263545;
-
-        // Dim fullscreen backdrop behind the terminal window
-        graphics.fill(0, 0, this.width, this.height, 0xCC040608);
-
-        // Terminal window container
-        graphics.fill(left, top, right, bottom, 0xF00B1016);
-        drawBorder(graphics, left, top, right, bottom, borderColor);
-
-        // Header bar
-        int headerBottom = top + headerHeight;
-        graphics.fill(left + 1, top + 1, right - 1, headerBottom, 0xFF111922);
-        graphics.fill(left + 1, headerBottom, right - 1, headerBottom + 1, borderColor);
-
-        String headerText = this.title.getString() + "  [" + this.cluster.getBlocksWide() + "x" + this.cluster.getBlocksHigh() + "]";
-        int headerTextY = top + (headerHeight - this.font.lineHeight) / 2;
-        drawText(graphics, headerText, left + 8, headerTextY, 0xFF55FF55, false);
-
-        Minecraft mc = this.minecraft;
-        if (mc != null && mc.player != null && mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)) {
-            Component bookHint = Component.translatable("screen.skyblockm-tweaks.mainframe_terminal.book_ready");
-            int hintW = this.font.width(bookHint);
-            int hintX = right - 28 - hintW - 6;
-            drawText(graphics, bookHint, hintX, headerTextY, 0xFFFFCC44, false);
+        // Continuously keep hover state & player gaze locked to current mouse position every frame
+        this.lastMouseX = mouseX;
+        this.lastMouseY = mouseY;
+        this.mouseOverMonitor = isInsideMonitorScreen(mouseX, mouseY) && !isOverSuggestionsPopup(mouseX, mouseY);
+        if (this.mouseOverMonitor) {
+            aimPlayerAtGuiPoint(mouseX, mouseY, false);
         }
 
-        // Bottom input bar
-        int inputBarTop = bottom - inputBarHeight;
-        graphics.fill(left + 1, inputBarTop, right - 1, inputBarTop + 1, borderColor);
-        graphics.fill(left + 1, inputBarTop + 1, right - 1, bottom - 1, 0xFF0E151D);
-        drawText(graphics, "/t >", left + 8, inputBarTop + (inputBarHeight - this.font.lineHeight) / 2, 0xFF55FFFF, false);
+        // Clean dim backdrop around the monitor — zero outer clutter
+        graphics.fill(0, 0, this.width, this.height, 0xB8000000);
 
         int sLeft = Math.round(this.screenLeft);
         int sTop = Math.round(this.screenTop);
         int sRight = Math.round(this.screenLeft + this.screenDrawW);
         int sBottom = Math.round(this.screenTop + this.screenDrawH);
 
-        // Black monitor screen surface + bezel
+        // Monitor screen surface + crisp 1px bezel
         graphics.fill(sLeft, sTop, sRight, sBottom, 0xFF050505);
-        drawBorder(graphics, sLeft - 1, sTop - 1, sRight + 1, sBottom + 1, 0xFF1E2D3D);
+        drawBorder(graphics, sLeft - 1, sTop - 1, sRight + 1, sBottom + 1, 0xFF223344);
 
-        // Live TextDisplay entities from the monitor in world
+        Minecraft mc = this.minecraft;
         List<MonitorCluster.ProjectedDisplay> displays = mc != null ? this.cluster.collectDisplays(mc.level) : List.of();
+
+        this.hasInlinePrompt = false;
 
         if (displays.isEmpty()) {
             Component emptyMsg = Component.translatable("screen.skyblockm-tweaks.mainframe_terminal.empty");
             int msgW = this.font.width(emptyMsg);
             drawText(graphics, emptyMsg, sLeft + (sRight - sLeft - msgW) / 2, sTop + (sBottom - sTop - this.font.lineHeight) / 2, 0xFF667788, false);
-            return;
+        } else {
+            // Pre-split all displays and locate the lowest SkyOS shell prompt line (e.g. "/home> _")
+            List<List<FormattedCharSequence>> allSplitLines = new ArrayList<>(displays.size());
+            PromptTarget bestPrompt = null;
+            float bestPromptV = Float.NEGATIVE_INFINITY;
+
+            for (int d = 0; d < displays.size(); d++) {
+                MonitorCluster.ProjectedDisplay pd = displays.get(d);
+                Component text = pd.textState.text();
+                int lineWidth = Math.max(1, pd.textState.lineWidth());
+                List<FormattedCharSequence> lines = text != null ? this.font.split(text, lineWidth) : List.of();
+                allSplitLines.add(lines);
+
+                int lineHeight = this.font.lineHeight + 1;
+                int totalHeight = lines.size() * lineHeight - 1;
+                for (int li = 0; li < lines.size(); li++) {
+                    Style[] styleHolder = new Style[]{Style.EMPTY};
+                    String plain = extractPlainTextAndStyle(lines.get(li), styleHolder);
+                    int endIdx = findPromptEndIndex(plain);
+                    if (endIdx > 0) {
+                        float lineV = pd.vBlocks + (-totalHeight + li * lineHeight) * pd.worldPerFontPxY;
+                        if (lineV >= bestPromptV) {
+                            bestPromptV = lineV;
+                            String prefix = plain.substring(0, endIdx) + " ";
+                            bestPrompt = new PromptTarget(d, li, prefix, styleHolder[0]);
+                        }
+                    }
+                }
+            }
+
+            graphics.enableScissor(Math.max(0, sLeft - 2), Math.max(0, sTop - 2), Math.min(this.width, sRight + 2), Math.min(this.height, sBottom + 2));
+            for (int d = 0; d < displays.size(); d++) {
+                PromptTarget targetForDisplay = (bestPrompt != null && bestPrompt.displayIndex() == d) ? bestPrompt : null;
+                renderProjectedDisplay(graphics, displays.get(d), allSplitLines.get(d), targetForDisplay, this.screenLeft, this.screenTop, this.screenPxPerBlock, partialTick);
+            }
+
+            // Subtle aim reticle when hovering the monitor screen
+            if (this.mouseOverMonitor) {
+                int reticleColor = (mc != null && mc.player != null && mc.player.getMainHandItem().is(Items.WRITABLE_BOOK))
+                        ? 0xCCFFCC44
+                        : 0x8855FFFF;
+                graphics.fill(mouseX - 4, mouseY, mouseX + 5, mouseY + 1, reticleColor);
+                graphics.fill(mouseX, mouseY - 4, mouseX + 1, mouseY + 5, reticleColor);
+            }
+            graphics.disableScissor();
         }
 
-        graphics.enableScissor(Math.max(0, sLeft - 2), Math.max(0, sTop - 2), Math.min(this.width, sRight + 2), Math.min(this.height, sBottom + 2));
-        for (MonitorCluster.ProjectedDisplay pd : displays) {
-            renderProjectedDisplay(graphics, pd, this.screenLeft, this.screenTop, this.screenPxPerBlock, partialTick);
+        // Minimal floating badge ONLY when the server hands a Book & Quill for editing
+        if (mc != null && mc.player != null && mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)) {
+            Component bookHint = Component.translatable("screen.skyblockm-tweaks.mainframe_terminal.book_ready");
+            int bw = this.font.width(bookHint) + 12;
+            int bx = 6;
+            int by = 4;
+            graphics.fill(bx, by, bx + bw, by + 16, 0xCC1A1608);
+            drawBorder(graphics, bx, by, bx + bw, by + 16, 0xAAFFCC44);
+            drawText(graphics, bookHint, bx + 6, by + 4, 0xFFFFCC44, false);
         }
 
-        // Subtle aim reticle when hovering the monitor screen
-        if (isInsideMonitorScreen(mouseX, mouseY) && !isOverSuggestionsPopup(mouseX, mouseY)) {
-            int reticleColor = (mc != null && mc.player != null && mc.player.getMainHandItem().is(Items.WRITABLE_BOOK))
-                    ? 0xBBFFCC44
-                    : 0x8855FFFF;
-            graphics.fill(mouseX - 4, mouseY, mouseX + 5, mouseY + 1, reticleColor);
-            graphics.fill(mouseX, mouseY - 4, mouseX + 1, mouseY + 5, reticleColor);
+        // Fallback minimal floating input pill ONLY if the user is typing AND no /home> prompt was detected on screen
+        if (!this.hasInlinePrompt && !this.inputText.isEmpty()) {
+            renderFallbackInputPill(graphics);
         }
-        graphics.disableScissor();
+    }
+
+    //? if >=26.1 {
+    /*private void renderFallbackInputPill(GuiGraphicsExtractor graphics) {
+    *///?} else {
+    private void renderFallbackInputPill(GuiGraphics graphics) {
+    //?}
+        String before = this.inputText.substring(0, this.cursorPos);
+        String after = this.inputText.substring(this.cursorPos);
+        boolean blink = ((System.currentTimeMillis() - this.cursorBlinkStartMs) / 500L) % 2L == 0L;
+        String display = "/t " + before + (blink ? "_" : " ") + after;
+
+        int pillW = Math.min(this.width - 24, Math.max(120, this.font.width(display) + 18));
+        int pillH = 20;
+        int pillX = (this.width - pillW) / 2;
+        int pillY = this.height - pillH - 8;
+
+        graphics.fill(pillX, pillY, pillX + pillW, pillY + pillH, 0xE60B1219);
+        drawBorder(graphics, pillX, pillY, pillX + pillW, pillY + pillH, 0xFF36506B);
+        drawText(graphics, "/t ", pillX + 8, pillY + 6, 0xFF55FFFF, false);
+        int textX = pillX + 8 + this.font.width("/t ");
+        drawText(graphics, before + (blink ? "_" : " ") + after, textX, pillY + 6, 0xFFFFFFFF, false);
     }
 
     //? if >=26.1 {
     /*private void renderProjectedDisplay(
             GuiGraphicsExtractor graphics,
             MonitorCluster.ProjectedDisplay pd,
+            List<FormattedCharSequence> lines,
+            @Nullable PromptTarget promptTarget,
             float screenLeft,
             float screenTop,
             float pxPerBlock,
@@ -767,15 +911,16 @@ public class MainframeTerminalScreen extends Screen {
     private void renderProjectedDisplay(
             GuiGraphics graphics,
             MonitorCluster.ProjectedDisplay pd,
+            List<FormattedCharSequence> lines,
+            @Nullable PromptTarget promptTarget,
             float screenLeft,
             float screenTop,
             float pxPerBlock,
             float partialTick
     ) {
     //?}
+        if (lines.isEmpty()) return;
         Display.TextDisplay.TextRenderState state = pd.textState;
-        Component text = state.text();
-        if (text == null) return;
 
         int opacity = state.textOpacity().get(partialTick);
         int alpha = opacity & 0xFF;
@@ -787,10 +932,6 @@ public class MainframeTerminalScreen extends Screen {
         boolean useDefaultBg = (flags & Display.TextDisplay.FLAG_USE_DEFAULT_BACKGROUND) != 0;
         Display.TextDisplay.Align align = Display.TextDisplay.getAlign(flags);
         int bgColor = useDefaultBg ? 0x40000000 : state.backgroundColor().get(partialTick);
-
-        int lineWidth = Math.max(1, state.lineWidth());
-        List<FormattedCharSequence> lines = this.font.split(text, lineWidth);
-        if (lines.isEmpty()) return;
 
         int maxW = 0;
         int[] lineWidths = new int[lines.size()];
@@ -838,7 +979,34 @@ public class MainframeTerminalScreen extends Screen {
             } else {
                 lineX = maxW / 2.0f - lineWidths[i] / 2.0f;
             }
-            drawText(graphics, lines.get(i), Math.round(lineX), y, textColor, shadow);
+
+            if (promptTarget != null && promptTarget.lineIndex() == i) {
+                Style pStyle = promptTarget.promptStyle();
+                Component prefixComp = Component.literal(promptTarget.promptPrefix()).withStyle(pStyle);
+                int prefixW = this.font.width(prefixComp);
+
+                // Compute screen-space anchor right after "/home> " for the autocomplete dropdown
+                this.hasInlinePrompt = true;
+                this.inlinePromptGuiX = Math.round(guiX + (offsetX + lineX + prefixW) * scaleX);
+                this.inlinePromptGuiBottomY = Math.round(guiY + (offsetY + y + Math.max(lineHeight, 26)) * scaleY);
+
+                if (!this.inputText.isEmpty()) {
+                    // Render "/home> " + typed input + blinking cursor inline in the exact terminal font!
+                    String before = this.inputText.substring(0, this.cursorPos);
+                    String after = this.inputText.substring(this.cursorPos);
+                    boolean showCaret = ((System.currentTimeMillis() - this.cursorBlinkStartMs) / 500L) % 2L == 0L;
+
+                    MutableComponent combined = Component.literal(promptTarget.promptPrefix()).withStyle(pStyle)
+                            .append(Component.literal(before).withStyle(pStyle.withColor(0xFFFFFFFF)))
+                            .append(Component.literal(showCaret ? "_" : " ").withStyle(pStyle.withColor(0xFF55FFFF)))
+                            .append(Component.literal(after).withStyle(pStyle.withColor(0xFFFFFFFF)));
+                    drawText(graphics, combined, Math.round(lineX), y, textColor, shadow);
+                } else {
+                    drawText(graphics, lines.get(i), Math.round(lineX), y, textColor, shadow);
+                }
+            } else {
+                drawText(graphics, lines.get(i), Math.round(lineX), y, textColor, shadow);
+            }
             y += lineHeight;
         }
 
@@ -854,19 +1022,36 @@ public class MainframeTerminalScreen extends Screen {
     *///?} else {
     private void renderSuggestions(GuiGraphics graphics, int mouseX, int mouseY) {
     //?}
-        if (this.currentSuggestions.isEmpty()) return;
+        this.sugBoxDrawn = false;
+        if (!this.suggestionsVisible || this.currentSuggestions.isEmpty()) return;
 
-        int inputBarTop = this.height - outerMargin - inputBarHeight;
-        int boxX = outerMargin + 8 + this.font.width("/t > ") + 6;
         int count = Math.min(this.currentSuggestions.size(), MAX_VISIBLE_SUGGESTIONS);
         int rowH = this.font.lineHeight + 4;
         int boxH = count * rowH + 4;
-        int boxY = inputBarTop - boxH - 2;
 
         int maxW = 60;
         for (int i = 0; i < count; i++) {
             maxW = Math.max(maxW, this.font.width(this.currentSuggestions.get(i).getText()) + 12);
         }
+
+        int boxX;
+        int boxY;
+        if (this.hasInlinePrompt) {
+            boxX = Mth.clamp(this.inlinePromptGuiX, 6, Math.max(6, this.width - maxW - 6));
+            boxY = this.inlinePromptGuiBottomY + 2;
+            if (boxY + boxH > this.height - 6) {
+                boxY = Math.max(6, this.inlinePromptGuiBottomY - boxH - 16);
+            }
+        } else {
+            boxX = (this.width - maxW) / 2;
+            boxY = Math.max(6, this.height - 28 - boxH - 4);
+        }
+
+        this.sugBoxX = boxX;
+        this.sugBoxY = boxY;
+        this.sugBoxW = maxW;
+        this.sugBoxH = boxH;
+        this.sugBoxDrawn = true;
 
         graphics.fill(boxX, boxY, boxX + maxW, boxY + boxH, 0xEE0D141C);
         drawBorder(graphics, boxX, boxY, boxX + maxW, boxY + boxH, 0xFF2E4359);

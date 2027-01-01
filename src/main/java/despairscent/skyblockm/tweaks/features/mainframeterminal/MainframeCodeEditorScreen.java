@@ -376,7 +376,7 @@ public class MainframeCodeEditorScreen extends Screen {
             int slot = this.hand == InteractionHand.MAIN_HAND
                     ? getSelectedHotbarSlot(mc.player.getInventory())
                     : 40;
-            mc.player.connection.send(new ServerboundEditBookPacket(slot, pages, Optional.empty()));
+            mc.player.connection.send(new ServerboundEditBookPacket(slot, pages, Optional.of("code")));
         }
         returnToTerminal();
     }
