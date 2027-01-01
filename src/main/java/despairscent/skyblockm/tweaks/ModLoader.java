@@ -86,11 +86,6 @@ public class ModLoader implements ClientModInitializer {
                     despairscent.skyblockm.tweaks.features.updater.UpdateChecker.openUpdatePromptFromCommand(net.minecraft.client.Minecraft.getInstance());
                     return 1;
                 }));
-            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("sbm_terminal")
-                .executes(ctx -> {
-                    despairscent.skyblockm.tweaks.features.mainframeterminal.MainframeTerminalModule.openTerminal();
-                    return 1;
-                }));
             //?}
             BlockTrackerCommands.register(dispatcher);
         });

@@ -3,6 +3,7 @@ package despairscent.skyblockm.tweaks.mixin;
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.config.ItemDisplayHitboxConfig;
 import despairscent.skyblockm.tweaks.features.blocktracker.CustomBlockPickHandler;
+import despairscent.skyblockm.tweaks.features.mainframeterminal.MainframeTerminalModule;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
 import net.minecraft.client.Minecraft;
@@ -103,6 +104,16 @@ public class MinecraftClientInteractionMixin {
                 );
                 this.hitResult = new BlockHitResult(entityHit.getLocation(), face, pos, false);
             }
+        }
+        if (this.hitResult instanceof BlockHitResult blockHit) {
+            MainframeTerminalModule.onBeforeUseBlock((Minecraft) (Object) this, blockHit);
+        }
+    }
+
+    @Inject(method = "startUseItem", at = @At("TAIL"))
+    private void onAfterStartUseItem(CallbackInfo ci) {
+        if (this.hitResult instanceof BlockHitResult blockHit) {
+            MainframeTerminalModule.onAfterUseBlock((Minecraft) (Object) this, blockHit);
         }
     }
 

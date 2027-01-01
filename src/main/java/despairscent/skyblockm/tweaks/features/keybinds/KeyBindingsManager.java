@@ -2,7 +2,6 @@ package despairscent.skyblockm.tweaks.features.keybinds;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import despairscent.skyblockm.tweaks.ModUtils;
-import despairscent.skyblockm.tweaks.features.mainframeterminal.MainframeTerminalModule;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearCalculatorScreen;
 import despairscent.skyblockm.tweaks.features.nuclearcalculator.NuclearReactorDetectorModule;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
@@ -39,7 +38,6 @@ public class KeyBindingsManager {
     public static KeyMapping phantomHomeKey;
     public static KeyMapping phantomWorkbenchKey;
     public static KeyMapping phantomEnderChestKey;
-    public static KeyMapping mainframeTerminalKey;
 
     private static int pendingHomeIslandTpTicks = -1;
 
@@ -112,13 +110,6 @@ public class KeyBindingsManager {
                 "key.skyblockm-tweaks.phantom_ender_chest",
                 ModUtils.keyboardInputType(),
                 InputConstants.UNKNOWN.getValue(),
-                CATEGORY
-        ));
-
-        mainframeTerminalKey = registerKey(new KeyMapping(
-                "key.skyblockm-tweaks.mainframe_terminal",
-                ModUtils.keyboardInputType(),
-                InputConstants.KEY_F9,
                 CATEGORY
         ));
 
@@ -215,10 +206,6 @@ public class KeyBindingsManager {
 
             while (phantomEnderChestKey.consumeClick()) {
                 PhantomKnowledgeBookModule.select(PhantomKnowledgeBookModule.PhantomSlot.PORTABLE_ENDER_CHEST);
-            }
-
-            while (mainframeTerminalKey.consumeClick()) {
-                MainframeTerminalModule.openTerminal();
             }
         }
     }

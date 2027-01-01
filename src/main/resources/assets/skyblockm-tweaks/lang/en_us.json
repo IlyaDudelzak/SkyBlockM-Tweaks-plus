@@ -228,6 +228,6 @@
   "skyblockm-tweaks.config.litematicaIntegration.hideBarrierInSchematic.tooltip": "Hide the raw barrier block mesh in schematic holograms when a SkyBlockM ItemDisplay is present at that position",
   "skyblockm-tweaks.config.litematicaIntegration.compareFacing": "Check Machine Facing",
   "skyblockm-tweaks.config.litematicaIntegration.compareFacing.tooltip": "Flag directional custom blocks rotated the wrong way as Wrong State",
-  "key.skyblockm-tweaks.mainframe_terminal": "Open Mainframe Terminal",
-  "screen.skyblockm-tweaks.mainframe_terminal.title": "SkyOS — Mainframe Terminal"
+  "screen.skyblockm-tweaks.mainframe_terminal.title": "SkyOS — Mainframe Terminal",
+  "screen.skyblockm-tweaks.mainframe_terminal.empty": "Monitor display is empty (no TextDisplay found)"
 }

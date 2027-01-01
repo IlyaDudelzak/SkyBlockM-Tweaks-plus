@@ -1,6 +1,7 @@
 package despairscent.skyblockm.tweaks.mixin;
 
 import despairscent.skyblockm.tweaks.ModUtils;
+import despairscent.skyblockm.tweaks.features.mainframeterminal.MainframeTerminalModule;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule;
 import despairscent.skyblockm.tweaks.features.phantombook.PhantomKnowledgeBookModule.PhantomSlot;
 import org.spongepowered.asm.mixin.Final;
@@ -692,6 +693,11 @@ public class InGameHudMixin {
         *///?}
 
         return itemStack.getHoverName();
+    }
+
+    @Inject(method = "setOverlayMessage", at = @At("HEAD"))
+    private void onSetOverlayMessage(Component message, boolean animateColor, CallbackInfo ci) {
+        MainframeTerminalModule.onServerMessage(this.minecraft, message);
     }
 
 }
