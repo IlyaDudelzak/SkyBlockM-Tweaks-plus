@@ -12,9 +12,20 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Display;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,14 +33,18 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Fullscreen mainframe terminal GUI opened by right-clicking a {@code computers:monitor} block.
- * Renders the live {@link Display.TextDisplay} entities mounted on the monitor in real time
- * and provides a permanently focused command input bar that sends {@code /t <command>}.
+ * Renders the live {@link Display.TextDisplay} entities mounted on the monitor in real time,
+ * continuously aligns the player's gaze with the hovered point on the monitor so server-side
+ * hover/book mechanics work seamlessly, forwards LMB/RMB clicks and drags to the exact 3D point
+ * on the monitor face, and keeps a permanently focused {@code /t} command bar at the bottom.
  */
 public class MainframeTerminalScreen extends Screen {
 
     private static final int MAX_HISTORY = 100;
     private static final int MAX_VISIBLE_SUGGESTIONS = 6;
     private static final double MAX_RANGE_SQ = 16.0 * 16.0;
+    private static final long DRAG_ROT_INTERVAL_MS = 40L;
+    private static final long DRAG_RMB_INTERVAL_MS = 85L;
 
     private static final List<String> COMMAND_HISTORY = new ArrayList<>();
 
@@ -46,9 +61,26 @@ public class MainframeTerminalScreen extends Screen {
     private long suggestionRequestId = 0L;
     private boolean suppressSuggestionRefresh = false;
 
-    private int headerHeight = 24;
-    private int inputBarHeight = 28;
-    private int outerMargin = 10;
+    private final int headerHeight = 24;
+    private final int inputBarHeight = 28;
+    private final int outerMargin = 10;
+
+    // Computed monitor viewport rectangle in GUI coordinates
+    private float screenLeft;
+    private float screenTop;
+    private float screenDrawW;
+    private float screenDrawH;
+    private float screenPxPerBlock;
+
+    // Hover / click / drag forwarding state
+    private double lastMouseX = -1.0;
+    private double lastMouseY = -1.0;
+    private boolean mouseOverMonitor = false;
+    private int activeMonitorButton = -1;
+    @Nullable
+    private BlockPos activeHoldBlockPos = null;
+    private long lastDragRotMs = 0L;
+    private long lastDragInteractMs = 0L;
 
     public MainframeTerminalScreen(MonitorCluster cluster) {
         super(Component.translatable("screen.skyblockm-tweaks.mainframe_terminal.title"));
@@ -58,6 +90,8 @@ public class MainframeTerminalScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+
+        updateMonitorLayout();
 
         int closeSize = 18;
         this.addRenderableWidget(Button.builder(Component.literal("X"), b -> this.onClose())
@@ -91,6 +125,31 @@ public class MainframeTerminalScreen extends Screen {
         refreshSuggestions(this.draftText);
     }
 
+    private void updateMonitorLayout() {
+        int left = outerMargin;
+        int top = outerMargin;
+        int right = this.width - outerMargin;
+        int bottom = this.height - outerMargin;
+        int headerBottom = top + headerHeight;
+        int inputBarTop = bottom - inputBarHeight;
+
+        int vpPad = 6;
+        int vpLeft = left + vpPad;
+        int vpTop = headerBottom + 1 + vpPad;
+        int vpRight = right - vpPad;
+        int vpBottom = inputBarTop - vpPad;
+        int vpW = Math.max(20, vpRight - vpLeft);
+        int vpH = Math.max(20, vpBottom - vpTop);
+
+        float monW = this.cluster.getMonitorWidthBlocks();
+        float monH = this.cluster.getMonitorHeightBlocks();
+        this.screenPxPerBlock = Math.min((float) vpW / monW, (float) vpH / monH);
+        this.screenDrawW = monW * this.screenPxPerBlock;
+        this.screenDrawH = monH * this.screenPxPerBlock;
+        this.screenLeft = vpLeft + (vpW - this.screenDrawW) * 0.5f;
+        this.screenTop = vpTop + (vpH - this.screenDrawH) * 0.5f;
+    }
+
     private void focusInput() {
         if (this.inputBox != null) {
             this.setFocused(this.inputBox);
@@ -122,13 +181,192 @@ public class MainframeTerminalScreen extends Screen {
         }
         if (this.cluster.distanceSqTo(mc.player.getX(), mc.player.getY(), mc.player.getZ()) > MAX_RANGE_SQ) {
             this.onClose();
+            return;
+        }
+        if (this.mouseOverMonitor && this.lastMouseX >= 0.0 && this.lastMouseY >= 0.0) {
+            aimPlayerAtGuiPoint(this.lastMouseX, this.lastMouseY, false);
         }
     }
 
     @Override
     public void onClose() {
+        releaseActiveMonitorHold();
         MainframeTerminalModule.markClosed();
         super.onClose();
+    }
+
+    private boolean isInsideMonitorScreen(double mouseX, double mouseY) {
+        if (this.screenDrawW <= 0.0f || this.screenDrawH <= 0.0f) return false;
+        return mouseX >= this.screenLeft
+                && mouseX <= this.screenLeft + this.screenDrawW
+                && mouseY >= this.screenTop
+                && mouseY <= this.screenTop + this.screenDrawH;
+    }
+
+    private boolean isOverSuggestionsPopup(double mouseX, double mouseY) {
+        if (this.currentSuggestions.isEmpty()) return false;
+        int inputBarTop = this.height - outerMargin - inputBarHeight;
+        int boxX = outerMargin + 8 + this.font.width("/t > ") + 6;
+        int count = Math.min(this.currentSuggestions.size(), MAX_VISIBLE_SUGGESTIONS);
+        int rowH = this.font.lineHeight + 4;
+        int boxH = count * rowH + 4;
+        int boxY = inputBarTop - boxH - 2;
+
+        int maxW = 60;
+        for (int i = 0; i < count; i++) {
+            maxW = Math.max(maxW, this.font.width(this.currentSuggestions.get(i).getText()) + 12);
+        }
+        return mouseX >= boxX && mouseX <= boxX + maxW && mouseY >= boxY && mouseY <= boxY + boxH;
+    }
+
+    @Nullable
+    private Vec3 aimPlayerAtGuiPoint(double mouseX, double mouseY, boolean flushPacket) {
+        Minecraft mc = this.minecraft;
+        if (mc == null || mc.player == null || this.screenDrawW <= 0.0f || this.screenDrawH <= 0.0f) {
+            return null;
+        }
+        LocalPlayer player = mc.player;
+
+        float uFrac = Mth.clamp((float) ((mouseX - this.screenLeft) / this.screenDrawW), 0.0f, 1.0f);
+        float vFrac = Mth.clamp((float) ((mouseY - this.screenTop) / this.screenDrawH), 0.0f, 1.0f);
+        Vec3 target = this.cluster.screenPointToWorld(uFrac, vFrac);
+
+        Vec3 eye = player.getEyePosition();
+        double dx = target.x - eye.x;
+        double dy = target.y - eye.y;
+        double dz = target.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        if (horiz < 1e-6 && Math.abs(dy) < 1e-6) {
+            return target;
+        }
+
+        float targetYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        float targetPitch = Mth.clamp((float) (-Math.toDegrees(Math.atan2(dy, horiz))), -90.0f, 90.0f);
+
+        player.setYRot(targetYaw);
+        player.setXRot(targetPitch);
+        player.yHeadRot = targetYaw;
+
+        if (flushPacket && player.connection != null) {
+            sendRotationPacket(player, targetYaw, targetPitch);
+        }
+        return target;
+    }
+
+    private static void sendRotationPacket(LocalPlayer player, float yaw, float pitch) {
+        if (player.connection == null) return;
+        //? if >=1.21.3 {
+        player.connection.send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, player.onGround(), player.horizontalCollision));
+        //?} else {
+        /*player.connection.send(new ServerboundMovePlayerPacket.Rot(yaw, pitch, player.onGround()));
+        *///?}
+    }
+
+    private void handleMonitorMousePress(double mouseX, double mouseY, int button) {
+        Minecraft mc = this.minecraft;
+        if (mc == null || mc.player == null || mc.gameMode == null || mc.player.connection == null) return;
+        if (button != 0 && button != 1) return;
+
+        Vec3 worldPoint = aimPlayerAtGuiPoint(mouseX, mouseY, true);
+        if (worldPoint == null) return;
+
+        LocalPlayer player = mc.player;
+        long now = System.currentTimeMillis();
+
+        if (button == 0) {
+            // Left-click on monitor point (START_DESTROY_BLOCK + arm swing)
+            BlockPos hitPos = this.cluster.blockPosForSurfacePoint(worldPoint);
+            player.connection.send(new ServerboundPlayerActionPacket(
+                    ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                    hitPos,
+                    this.cluster.getFacing()
+            ));
+            swingMainHand(player);
+            this.activeMonitorButton = 0;
+            this.activeHoldBlockPos = hitPos;
+            this.lastDragRotMs = now;
+            this.lastDragInteractMs = now;
+        } else {
+            // Right-click on monitor point (useItemOn + book open if server handed Book & Quill)
+            BlockHitResult blockHit = this.cluster.buildBlockHitResult(worldPoint);
+            boolean holdingBook = player.getMainHandItem().is(Items.WRITABLE_BOOK);
+            if (holdingBook) {
+                MainframeTerminalModule.expectBookEditReturn(this.cluster);
+            }
+
+            InteractionResult result = mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, blockHit);
+            if (holdingBook && !result.consumesAction()) {
+                mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+            } else {
+                swingMainHand(player);
+                this.activeMonitorButton = 1;
+                this.lastDragRotMs = now;
+                this.lastDragInteractMs = now;
+            }
+        }
+    }
+
+    private static void swingMainHand(LocalPlayer player) {
+        //? if >=26.3 {
+        /*player.swing(InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
+        *///?} else {
+        player.swing(InteractionHand.MAIN_HAND);
+        //?}
+    }
+
+    private void handleMonitorMouseDrag(double mouseX, double mouseY, int button) {
+        if (this.activeMonitorButton != button) return;
+        Minecraft mc = this.minecraft;
+        if (mc == null || mc.player == null || mc.gameMode == null || mc.player.connection == null) return;
+
+        this.lastMouseX = mouseX;
+        this.lastMouseY = mouseY;
+        this.mouseOverMonitor = isInsideMonitorScreen(mouseX, mouseY);
+
+        long now = System.currentTimeMillis();
+        boolean flushRot = (now - this.lastDragRotMs) >= DRAG_ROT_INTERVAL_MS;
+        Vec3 worldPoint = aimPlayerAtGuiPoint(mouseX, mouseY, flushRot);
+        if (worldPoint == null) return;
+        if (flushRot) {
+            this.lastDragRotMs = now;
+        }
+
+        if (button == 1 && !mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)
+                && (now - this.lastDragInteractMs) >= DRAG_RMB_INTERVAL_MS) {
+            if (!flushRot) {
+                sendRotationPacket(mc.player, mc.player.getYRot(), mc.player.getXRot());
+                this.lastDragRotMs = now;
+            }
+            BlockHitResult blockHit = this.cluster.buildBlockHitResult(worldPoint);
+            mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, blockHit);
+            this.lastDragInteractMs = now;
+        }
+    }
+
+    private void releaseActiveMonitorHold() {
+        if (this.activeMonitorButton == 0 && this.activeHoldBlockPos != null) {
+            Minecraft mc = this.minecraft;
+            if (mc != null && mc.player != null && mc.player.connection != null) {
+                mc.player.connection.send(new ServerboundPlayerActionPacket(
+                        ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK,
+                        this.activeHoldBlockPos,
+                        this.cluster.getFacing()
+                ));
+            }
+        }
+        this.activeMonitorButton = -1;
+        this.activeHoldBlockPos = null;
+    }
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        super.mouseMoved(mouseX, mouseY);
+        this.lastMouseX = mouseX;
+        this.lastMouseY = mouseY;
+        this.mouseOverMonitor = isInsideMonitorScreen(mouseX, mouseY) && !isOverSuggestionsPopup(mouseX, mouseY);
+        if (this.mouseOverMonitor) {
+            aimPlayerAtGuiPoint(mouseX, mouseY, false);
+        }
     }
 
     private void onInputChanged(String value) {
@@ -293,10 +531,7 @@ public class MainframeTerminalScreen extends Screen {
             return true;
         }
         focusInput();
-        if (this.inputBox != null && this.inputBox.keyPressed(event)) {
-            return true;
-        }
-        return false;
+        return this.inputBox != null && this.inputBox.keyPressed(event);
     }
 
     @Override
@@ -307,12 +542,38 @@ public class MainframeTerminalScreen extends Screen {
 
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (tryClickSuggestion(event.x(), event.y())) {
+        double mx = event.x();
+        double my = event.y();
+        int button = event.button();
+        if (button == 0 && tryClickSuggestion(mx, my)) {
+            return true;
+        }
+        if (isInsideMonitorScreen(mx, my) && !isOverSuggestionsPopup(mx, my)) {
+            handleMonitorMousePress(mx, my, button);
+            focusInput();
             return true;
         }
         boolean handled = super.mouseClicked(event, doubleClick);
         focusInput();
         return handled;
+    }
+
+    @Override
+    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
+        if (this.activeMonitorButton == event.button()) {
+            handleMonitorMouseDrag(event.x(), event.y(), event.button());
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+        if (this.activeMonitorButton == event.button()) {
+            releaseActiveMonitorHold();
+            return true;
+        }
+        return super.mouseReleased(event);
     }
     //?} else {
     /*@Override
@@ -321,10 +582,7 @@ public class MainframeTerminalScreen extends Screen {
             return true;
         }
         focusInput();
-        if (this.inputBox != null && this.inputBox.keyPressed(keyCode, scanCode, modifiers)) {
-            return true;
-        }
-        return false;
+        return this.inputBox != null && this.inputBox.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -338,9 +596,32 @@ public class MainframeTerminalScreen extends Screen {
         if (button == 0 && tryClickSuggestion(mouseX, mouseY)) {
             return true;
         }
+        if (isInsideMonitorScreen(mouseX, mouseY) && !isOverSuggestionsPopup(mouseX, mouseY)) {
+            handleMonitorMousePress(mouseX, mouseY, button);
+            focusInput();
+            return true;
+        }
         boolean handled = super.mouseClicked(mouseX, mouseY, button);
         focusInput();
         return handled;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (this.activeMonitorButton == button) {
+            handleMonitorMouseDrag(mouseX, mouseY, button);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.activeMonitorButton == button) {
+            releaseActiveMonitorHold();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
     *///?}
 
@@ -376,12 +657,12 @@ public class MainframeTerminalScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        renderTerminal(graphics, partialTick);
+        renderTerminal(graphics, mouseX, mouseY, partialTick);
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         renderSuggestions(graphics, mouseX, mouseY);
     }
 
-    private void renderTerminal(GuiGraphicsExtractor graphics, float partialTick) {
+    private void renderTerminal(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
     *///?} else {
     //? if >=1.20.4 {
     @Override
@@ -392,13 +673,15 @@ public class MainframeTerminalScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderTerminal(graphics, partialTick);
+        renderTerminal(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderSuggestions(graphics, mouseX, mouseY);
     }
 
-    private void renderTerminal(GuiGraphics graphics, float partialTick) {
+    private void renderTerminal(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
     //?}
+        updateMonitorLayout();
+
         int left = outerMargin;
         int top = outerMargin;
         int right = this.width - outerMargin;
@@ -418,7 +701,16 @@ public class MainframeTerminalScreen extends Screen {
         graphics.fill(left + 1, headerBottom, right - 1, headerBottom + 1, borderColor);
 
         String headerText = this.title.getString() + "  [" + this.cluster.getBlocksWide() + "x" + this.cluster.getBlocksHigh() + "]";
-        drawText(graphics, headerText, left + 8, top + (headerHeight - this.font.lineHeight) / 2, 0xFF55FF55, false);
+        int headerTextY = top + (headerHeight - this.font.lineHeight) / 2;
+        drawText(graphics, headerText, left + 8, headerTextY, 0xFF55FF55, false);
+
+        Minecraft mc = this.minecraft;
+        if (mc != null && mc.player != null && mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)) {
+            Component bookHint = Component.translatable("screen.skyblockm-tweaks.mainframe_terminal.book_ready");
+            int hintW = this.font.width(bookHint);
+            int hintX = right - 28 - hintW - 6;
+            drawText(graphics, bookHint, hintX, headerTextY, 0xFFFFCC44, false);
+        }
 
         // Bottom input bar
         int inputBarTop = bottom - inputBarHeight;
@@ -426,34 +718,16 @@ public class MainframeTerminalScreen extends Screen {
         graphics.fill(left + 1, inputBarTop + 1, right - 1, bottom - 1, 0xFF0E151D);
         drawText(graphics, "/t >", left + 8, inputBarTop + (inputBarHeight - this.font.lineHeight) / 2, 0xFF55FFFF, false);
 
-        // Monitor viewport area
-        int vpPad = 6;
-        int vpLeft = left + vpPad;
-        int vpTop = headerBottom + 1 + vpPad;
-        int vpRight = right - vpPad;
-        int vpBottom = inputBarTop - vpPad;
-        int vpW = Math.max(20, vpRight - vpLeft);
-        int vpH = Math.max(20, vpBottom - vpTop);
-
-        float monW = this.cluster.getMonitorWidthBlocks();
-        float monH = this.cluster.getMonitorHeightBlocks();
-        float pxPerBlock = Math.min((float) vpW / monW, (float) vpH / monH);
-        float drawW = monW * pxPerBlock;
-        float drawH = monH * pxPerBlock;
-        float screenLeft = vpLeft + (vpW - drawW) * 0.5f;
-        float screenTop = vpTop + (vpH - drawH) * 0.5f;
-
-        int sLeft = Math.round(screenLeft);
-        int sTop = Math.round(screenTop);
-        int sRight = Math.round(screenLeft + drawW);
-        int sBottom = Math.round(screenTop + drawH);
+        int sLeft = Math.round(this.screenLeft);
+        int sTop = Math.round(this.screenTop);
+        int sRight = Math.round(this.screenLeft + this.screenDrawW);
+        int sBottom = Math.round(this.screenTop + this.screenDrawH);
 
         // Black monitor screen surface + bezel
         graphics.fill(sLeft, sTop, sRight, sBottom, 0xFF050505);
         drawBorder(graphics, sLeft - 1, sTop - 1, sRight + 1, sBottom + 1, 0xFF1E2D3D);
 
         // Live TextDisplay entities from the monitor in world
-        Minecraft mc = this.minecraft;
         List<MonitorCluster.ProjectedDisplay> displays = mc != null ? this.cluster.collectDisplays(mc.level) : List.of();
 
         if (displays.isEmpty()) {
@@ -465,7 +739,16 @@ public class MainframeTerminalScreen extends Screen {
 
         graphics.enableScissor(Math.max(0, sLeft - 2), Math.max(0, sTop - 2), Math.min(this.width, sRight + 2), Math.min(this.height, sBottom + 2));
         for (MonitorCluster.ProjectedDisplay pd : displays) {
-            renderProjectedDisplay(graphics, pd, screenLeft, screenTop, pxPerBlock, partialTick);
+            renderProjectedDisplay(graphics, pd, this.screenLeft, this.screenTop, this.screenPxPerBlock, partialTick);
+        }
+
+        // Subtle aim reticle when hovering the monitor screen
+        if (isInsideMonitorScreen(mouseX, mouseY) && !isOverSuggestionsPopup(mouseX, mouseY)) {
+            int reticleColor = (mc != null && mc.player != null && mc.player.getMainHandItem().is(Items.WRITABLE_BOOK))
+                    ? 0xBBFFCC44
+                    : 0x8855FFFF;
+            graphics.fill(mouseX - 4, mouseY, mouseX + 5, mouseY + 1, reticleColor);
+            graphics.fill(mouseX, mouseY - 4, mouseX + 1, mouseY + 5, reticleColor);
         }
         graphics.disableScissor();
     }

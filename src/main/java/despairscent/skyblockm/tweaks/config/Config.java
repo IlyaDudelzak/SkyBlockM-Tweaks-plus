@@ -82,6 +82,7 @@ public class Config {
     public PhantomSlotsConfig phantomSlots = new PhantomSlotsConfig();
     public CustomJetpackConfig customJetpack = new CustomJetpackConfig();
     public LitematicaIntegrationConfig litematicaIntegration = new LitematicaIntegrationConfig();
+    public MainframeTerminalConfig mainframeTerminal = new MainframeTerminalConfig();
 
     public boolean firstLaunchServersAdded = false;
 
@@ -311,6 +312,10 @@ public class Config {
         public boolean fixAirMining = true;
     }
 
+    public static class MainframeTerminalConfig {
+        public boolean enabled = true;
+    }
+
     public static Config load() {
         try (FileReader reader = new FileReader(FabricLoader.getInstance().getConfigDir().resolve(FILENAME).toFile())) {
             Config config = GSON.fromJson(reader, Config.class);
@@ -420,6 +425,9 @@ public class Config {
             }
             if (config.litematicaIntegration == null) {
                 config.litematicaIntegration = new LitematicaIntegrationConfig();
+            }
+            if (config.mainframeTerminal == null) {
+                config.mainframeTerminal = new MainframeTerminalConfig();
             }
 
             return config;

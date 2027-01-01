@@ -350,6 +350,12 @@ public class ClothConfigImplementation {
                         .build()
         )).build());
 
+        interfaceCat.addEntry(builder.entryBuilder().startBooleanToggle(i18n("config.mainframeTerminal"), CONFIG.mainframeTerminal.enabled)
+                .setTooltip(i18n("config.mainframeTerminal.tooltip"))
+                .setDefaultValue(Config.DEFAULT.mainframeTerminal.enabled)
+                .setSaveConsumer(value -> CONFIG.mainframeTerminal.enabled = value)
+                .build());
+
         // ==========================================
         // 3. ГЕЙМПЛЕЙ И ФИКСЫ
         // ==========================================

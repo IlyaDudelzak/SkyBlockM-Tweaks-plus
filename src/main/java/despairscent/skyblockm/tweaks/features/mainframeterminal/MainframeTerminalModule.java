@@ -2,24 +2,32 @@ package despairscent.skyblockm.tweaks.features.mainframeterminal;
 
 import despairscent.skyblockm.tweaks.ModUtils;
 import despairscent.skyblockm.tweaks.features.wrench.WrenchCooldownBypass;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.BookEditScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
+import static despairscent.skyblockm.tweaks.ModUtils.CONFIG;
+
 /**
  * Coordinates opening the fullscreen {@link MainframeTerminalScreen} when the player
- * right-clicks a {@code computers:monitor} block (main monitor or extender).
+ * right-clicks a {@code computers:monitor} block (main monitor or extender),
+ * and seamlessly returns to it after editing a line in {@link BookEditScreen}.
  */
 public final class MainframeTerminalModule {
 
     private static final long CLICK_MATCH_WINDOW_MS = 1500L;
     private static final long REOPEN_COOLDOWN_MS = 250L;
+    private static final long BOOK_EXPECT_TIMEOUT_MS = 1500L;
 
     @Nullable
     private static BlockPos lastClickPos;
@@ -28,7 +36,16 @@ public final class MainframeTerminalModule {
     private static long lastClickTimeMs;
     private static long lastCloseTimeMs;
 
+    @Nullable
+    private static MonitorCluster returnClusterAfterBookEdit;
+    private static long returnExpectStartMs;
+    private static boolean sawBookEditScreen;
+
     private MainframeTerminalModule() {
+    }
+
+    public static boolean isEnabled() {
+        return CONFIG != null && CONFIG.mainframeTerminal != null && CONFIG.mainframeTerminal.enabled;
     }
 
     public static void init() {
@@ -37,6 +54,46 @@ public final class MainframeTerminalModule {
                 onServerMessage(Minecraft.getInstance(), message);
             }
         });
+
+        ClientTickEvents.END_CLIENT_TICK.register(MainframeTerminalModule::onClientTick);
+    }
+
+    private static void onClientTick(Minecraft mc) {
+        if (returnClusterAfterBookEdit == null) return;
+        if (mc == null || mc.player == null || mc.level == null) {
+            clearBookEditReturn();
+            return;
+        }
+
+        Screen current = ModUtils.getScreen(mc);
+        if (current instanceof BookEditScreen) {
+            sawBookEditScreen = true;
+            return;
+        }
+
+        if (sawBookEditScreen) {
+            MonitorCluster cluster = returnClusterAfterBookEdit;
+            clearBookEditReturn();
+            if (current == null && isEnabled()) {
+                openForCluster(mc, cluster);
+            }
+            return;
+        }
+
+        if (System.currentTimeMillis() - returnExpectStartMs > BOOK_EXPECT_TIMEOUT_MS) {
+            clearBookEditReturn();
+        }
+    }
+
+    public static void expectBookEditReturn(MonitorCluster cluster) {
+        returnClusterAfterBookEdit = cluster;
+        returnExpectStartMs = System.currentTimeMillis();
+        sawBookEditScreen = false;
+    }
+
+    public static void clearBookEditReturn() {
+        returnClusterAfterBookEdit = null;
+        sawBookEditScreen = false;
     }
 
     public static void markClosed() {
@@ -48,10 +105,12 @@ public final class MainframeTerminalModule {
      * before vanilla sends {@code useItemOn} to the server.
      */
     public static void onBeforeUseBlock(Minecraft mc, BlockHitResult blockHit) {
+        if (!isEnabled()) return;
         if (mc == null || mc.player == null || mc.level == null) return;
         if (ModUtils.getScreen(mc) != null) return;
         if (mc.player.isShiftKeyDown()) return;
         if (WrenchCooldownBypass.isWrenchStack(mc.player.getMainHandItem())) return;
+        if (mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)) return;
 
         lastClickPos = blockHit.getBlockPos().immutable();
         lastClickFace = blockHit.getDirection();
@@ -64,10 +123,12 @@ public final class MainframeTerminalModule {
      * opens the fullscreen terminal immediately.
      */
     public static void onAfterUseBlock(Minecraft mc, BlockHitResult blockHit) {
+        if (!isEnabled()) return;
         if (mc == null || mc.player == null || mc.level == null) return;
         if (ModUtils.getScreen(mc) != null) return;
         if (mc.player.isShiftKeyDown()) return;
         if (WrenchCooldownBypass.isWrenchStack(mc.player.getMainHandItem())) return;
+        if (mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)) return;
 
         long now = System.currentTimeMillis();
         if (now - lastCloseTimeMs < REOPEN_COOLDOWN_MS) return;
@@ -80,9 +141,6 @@ public final class MainframeTerminalModule {
             return;
         }
 
-        // Only open immediately if this monitor already has at least one TextDisplay mounted on it;
-        // otherwise wait for the server's "Терминал подключён" confirmation so we don't pop open
-        // on unpowered / disconnected monitor blocks.
         if (!cluster.collectDisplays(mc.level).isEmpty()) {
             openForCluster(mc, cluster);
         }
@@ -93,8 +151,10 @@ public final class MainframeTerminalModule {
      * when the server confirms monitor connection (e.g. {@code "Терминал подключён. Команды: /t help"}).
      */
     public static void onServerMessage(@Nullable Minecraft mc, @Nullable Component message) {
+        if (!isEnabled()) return;
         if (mc == null || mc.player == null || mc.level == null || message == null) return;
         if (ModUtils.getScreen(mc) != null) return;
+        if (mc.player.getMainHandItem().is(Items.WRITABLE_BOOK)) return;
 
         String raw = message.getString();
         if (!isTerminalConnectedMessage(raw)) {
@@ -125,7 +185,7 @@ public final class MainframeTerminalModule {
 
         final MonitorCluster resolved = cluster;
         mc.execute(() -> {
-            if (ModUtils.getScreen(mc) == null && mc.player != null) {
+            if (isEnabled() && ModUtils.getScreen(mc) == null && mc.player != null) {
                 openForCluster(mc, resolved);
             }
         });

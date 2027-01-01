@@ -6,9 +6,12 @@ import despairscent.skyblockm.tweaks.features.blocktracker.TrackedCustomBlock;
 import despairscent.skyblockm.tweaks.features.itemdisplay.IBakedDisplay;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -433,5 +436,42 @@ public final class MonitorCluster {
         double dy = y - centerY;
         double dz = z - centerZ;
         return dx * dx + dy * dy + dz * dz;
+    }
+
+    /**
+     * Converts normalized monitor viewport coordinates {@code (uFrac, vFrac)} in {@code [0, 1]}
+     * (origin at top-left of the monitor screen) into the exact 3D world point on the monitor's front face.
+     */
+    public Vec3 screenPointToWorld(float uFrac, float vFrac) {
+        float clampedU = Mth.clamp(uFrac, 0.0f, 1.0f);
+        float clampedV = Mth.clamp(vFrac, 0.0f, 1.0f);
+        double uWorld = (double) this.uMin + (double) clampedU * (double) (this.uMax - this.uMin);
+        double yWorld = (double) this.yMax - (double) clampedV * (double) (this.yMax - this.yMin);
+        double nWorld = (double) this.nMax;
+
+        double wx = uWorld * this.uDir.getStepX() + nWorld * this.facing.getStepX();
+        double wz = uWorld * this.uDir.getStepZ() + nWorld * this.facing.getStepZ();
+        return new Vec3(wx, yWorld, wz);
+    }
+
+    /**
+     * Returns the {@link BlockPos} of the monitor block directly behind a front-face surface point.
+     */
+    public BlockPos blockPosForSurfacePoint(Vec3 surfacePoint) {
+        double uRaw = surfacePoint.x * this.uDir.getStepX() + surfacePoint.z * this.uDir.getStepZ();
+        double uInset = Mth.clamp(uRaw, (double) this.uMin + 0.001, (double) this.uMax - 0.001);
+        double nInset = (double) this.nMax - 0.01;
+
+        double bx = uInset * this.uDir.getStepX() + nInset * this.facing.getStepX();
+        double by = Mth.clamp(surfacePoint.y, (double) this.yMin + 0.001, (double) this.yMax - 0.001);
+        double bz = uInset * this.uDir.getStepZ() + nInset * this.facing.getStepZ();
+        return BlockPos.containing(bx, by, bz);
+    }
+
+    /**
+     * Builds an exact {@link BlockHitResult} on the monitor's front face at {@code surfacePoint}.
+     */
+    public BlockHitResult buildBlockHitResult(Vec3 surfacePoint) {
+        return new BlockHitResult(surfacePoint, this.facing, blockPosForSurfacePoint(surfacePoint), false);
     }
 }
